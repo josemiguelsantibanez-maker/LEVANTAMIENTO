@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#1f2a37">
 <meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Levantamiento — Croquis con láser</title>
 <style>
 :root{--bg:#f4f1ea;--ink:#1f2a37;--muted:#6b7280;--acc:#0f6fde;--ok:#15803d;--warn:#d97706;--danger:#b91c1c;--line:#d6d3cc;--dim:#7c3aed}
@@ -1914,7 +1917,7 @@ function buildCSV(){
   return '﻿'+rows.map(r=>r.map(c=>/[;"\n]/.test(c)?'"'+String(c).replace(/"/g,'""')+'"':c).join(';')).join('\r\n');
 }
 /* ============ Informe PDF ============ */
-const PDF_LIBS=['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
+const PDF_LIBS=['lib/jspdf.umd.min.js','lib/jspdf.plugin.autotable.min.js'];   // incluidas en la app: el PDF funciona sin internet
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('sin conexión')); document.head.appendChild(s); }); }
 async function ensurePdf(){
   if(!(window.jspdf && window.jspdf.jsPDF)) await loadScript(PDF_LIBS[0]);
@@ -2250,6 +2253,8 @@ window.addEventListener('resize', resize);
 resize();
 if(db.projects.length) openProject(db.current||db.projects[0].id); else newProject('Levantamiento');
 setOpKind('door'); setTool('ext'); orthoLabel();
+/* modo sin internet: guarda la app en el equipo */
+if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.__test = {get P(){return P}, PE, onMeasure, parseBosch, buildDXF, buildCSV, buildPNG, buildBackup, buildPhotoJPG, buildReport, buildRevitJSON, rectify, isOrtho, colGeom, axisGeom, colFields, addLevel, switchLevel, nptOf, syncLevel, renumber, diagChecks, axisTarget, select, setTool, openPhoto, idb, get view(){return view}};
 </script>
 </body>
