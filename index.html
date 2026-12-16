@@ -97,7 +97,7 @@ button.ghost{background:transparent}
     <button class="fab" id="lvBtn" style="left:10px;right:auto;top:8px;font-weight:600">▤ 1er nivel</button>
     <button class="fab" id="fitBtn">⤢ Encuadrar</button>
     <button class="fab" id="orthoBtn" style="top:72px"></button>
-    <div id="vanoBar" class="seg"><button data-op="door">Puerta</button><button data-op="win">Ventana</button><button data-op="fwin">Ventanal</button><button data-op="gap">Vano</button></div>
+    <div id="vanoBar" class="seg"><button data-op="door">Puerta</button><button data-op="win">Ventana</button><button data-op="fwin">Ventanal</button><button data-op="gap">Vano</button><button data-op="pcor">P. corredero</button><button data-op="p2h">P. 2 hojas</button><button data-op="cort">Cortina</button></div>
     <div class="props" id="props"></div>
   </div>
   <nav class="tools">
@@ -155,10 +155,13 @@ const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
 const STORE = 'levantamientos_v1';
 const DEF_SET = {tExt:0.20, tTab:0.10, ortho:true, auto:true, fit:true, faceDef:'int', square:true, sillDef:0.90, hDef:2.40, slabDef:0.20, ghost:true};
-const OPDEF = {door:0.80, win:1.20, fwin:1.80, gap:0.90};
-const OPNAME = {door:'Puerta', win:'Ventana', fwin:'Ventanal', gap:'Vano vacío'};
-const OPPRE = {door:'P', win:'V', fwin:'VT', gap:'VN'};
-const OPH = {door:2.10, win:1.20, fwin:2.10, gap:2.10};      // altura de vano por defecto
+const OPDEF = {door:0.80, win:1.20, fwin:1.80, gap:0.90, pcor:3.00, p2h:3.00, cort:3.00};
+const OPNAME = {door:'Puerta', win:'Ventana', fwin:'Ventanal', gap:'Vano vacío', pcor:'Portón corredero', p2h:'Portón 2 hojas', cort:'Cortina comercial'};
+const OPSHORT = {door:'Puerta', win:'Ventana', fwin:'Ventanal', gap:'Vano', pcor:'P. corredero', p2h:'P. 2 hojas', cort:'Cortina'};
+const OPKINDS = ['door','win','fwin','gap','pcor','p2h','cort'];
+const OPPRE = {door:'P', win:'V', fwin:'VT', gap:'VN', pcor:'PC', p2h:'PH', cort:'CC'};
+const OPH = {door:2.10, win:1.20, fwin:2.10, gap:2.10, pcor:2.40, p2h:2.40, cort:2.50};      // altura de vano por defecto
+const isGate = k => k==='pcor' || k==='p2h' || k==='cort';
 const isWin = k => k==='win' || k==='fwin';
 function sillOf(o){ return o.kind==='fwin' ? 0 : o.kind==='win' ? (o.sill ?? db.settings.sillDef ?? 0.90) : 0; }
 function opHeight(o){ return o.h ?? OPH[o.kind]; }
@@ -624,6 +627,30 @@ function renderPlan(c, v, o){
       c.lineWidth=1.8*k; c.beginPath(); c.moveTo(hinge.x,hinge.y); c.lineTo(le.x,le.y); c.stroke();
       c.lineWidth=1*k; c.setLineDash([4*k,3*k]); c.beginPath();
       shortArc(c, hinge.x, hinge.y, wPx, Math.atan2(le.y-hinge.y,le.x-hinge.x), Math.atan2(other.y-hinge.y,other.x-hinge.x)); c.stroke(); c.setLineDash([]);
+    } else if(op.kind==='p2h'){
+      // dos hojas abatibles, cada una de la mitad del ancho
+      const sd=((op.flip||0)&2)?-1:1, hw=wPx/2;
+      for(const [hinge,other] of [[p1,p2],[p2,p1]]){
+        const le={x:hinge.x+nx*sd*hw, y:hinge.y+ny*sd*hw}, mid={x:(p1.x+p2.x)/2, y:(p1.y+p2.y)/2};
+        c.lineWidth=1.8*k; c.beginPath(); c.moveTo(hinge.x,hinge.y); c.lineTo(le.x,le.y); c.stroke();
+        c.lineWidth=1*k; c.setLineDash([4*k,3*k]); c.beginPath();
+        shortArc(c, hinge.x, hinge.y, hw, Math.atan2(le.y-hinge.y,le.x-hinge.x), Math.atan2(mid.y-hinge.y,mid.x-hinge.x)); c.stroke(); c.setLineDash([]);
+      }
+    } else if(op.kind==='pcor'){
+      // hoja corredera por una cara del muro; segmentado = donde queda abierta; flecha = sentido
+      const fl=op.flip||0, sd=(fl&2)?-1:1, o=T/2+3*k; const ux=(p2.x-p1.x)/wPx, uy=(p2.y-p1.y)/wPx, dir=(fl&1)?-1:1;
+      const a={x:p1.x+nx*sd*o, y:p1.y+ny*sd*o}, b={x:p2.x+nx*sd*o, y:p2.y+ny*sd*o};
+      const st=dir>0?b:a, en={x:st.x+ux*dir*wPx, y:st.y+uy*dir*wPx};
+      c.lineWidth=3*k; c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
+      c.lineWidth=1*k; c.setLineDash([5*k,4*k]); c.beginPath(); c.moveTo(st.x,st.y); c.lineTo(en.x,en.y); c.stroke(); c.setLineDash([]);
+      const ah=7*k, tip={x:en.x, y:en.y}; c.beginPath(); c.moveTo(tip.x,tip.y);
+      c.lineTo(tip.x-ux*dir*ah+nx*ah*0.5, tip.y-uy*dir*ah+ny*ah*0.5); c.moveTo(tip.x,tip.y); c.lineTo(tip.x-ux*dir*ah-nx*ah*0.5, tip.y-uy*dir*ah-ny*ah*0.5); c.stroke();
+    } else if(op.kind==='cort'){
+      // cortina enrollable: línea punto-raya por la cara del muro donde va la cortina
+      const sd=((op.flip||0)&2)?-1:1, o=T/2+2*k;
+      c.lineWidth=2.2*k; c.setLineDash([10*k,3*k,2*k,3*k]); c.beginPath();
+      c.moveTo(p1.x+nx*sd*o, p1.y+ny*sd*o); c.lineTo(p2.x+nx*sd*o, p2.y+ny*sd*o); c.stroke(); c.setLineDash([]);
+      c.lineWidth=1*k; c.beginPath(); for(const f of [-0.5,0.5]){ c.moveTo(p1.x+nx*T*f,p1.y+ny*T*f); c.lineTo(p2.x+nx*T*f,p2.y+ny*T*f); } c.stroke();
     } else {
       c.lineWidth=1*k; c.setLineDash([5*k,4*k]); c.beginPath();
       for(const f of [-0.5,0.5]){ c.moveTo(p1.x+nx*T*f,p1.y+ny*T*f); c.lineTo(p2.x+nx*T*f,p2.y+ny*T*f); }
@@ -949,8 +976,8 @@ function renderProps(){
     const w=wallOf(e); const f=sel.field||'len';
     box.innerHTML=`<div class="row"><span class="name">${OPNAME[e.kind]} ${esc(e.name)}</span><span class="sub">en ${w?esc(w.name):'?'}</span>
         <span class="val ${e.len!=null?'okv':'miss'}">${e.len!=null?fmt(e.len)+' m':'sin medir'}</span><button class="ghost" id="pClose">✕</button></div>
-      <div class="row"><span class="seg">${['door','win','fwin','gap'].map(k=>`<button data-ok="${k}" class="${e.kind===k?'on':''}">${k==='gap'?'Vano':OPNAME[k]}</button>`).join('')}</span>
-        ${e.kind==='door'?'<button id="pFlip">↻ Girar</button>':''}</div>
+      <div class="row"><span class="seg">${OPKINDS.map(k=>`<button data-ok="${k}" class="${e.kind===k?'on':''}">${OPSHORT[k]}</button>`).join('')}</span>
+        ${e.kind==='door'||isGate(e.kind)?'<button id="pFlip">↻ Girar</button>':''}</div>
       <div class="row">
         <label>Ancho <input data-f="len" class="${f==='len'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.len??''}"></label>
         <label>Dist.● <input data-f="off" class="${f==='off'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.off??''}"></label>
@@ -1815,6 +1842,19 @@ function buildDXF(){
         const A1=Math.atan2(-(le.y-hinge.y), le.x-hinge.x)*180/Math.PI, A2=Math.atan2(-(other.y-hinge.y), other.x-hinge.x)*180/Math.PI;
         if(((A2-A1)%360+360)%360<=180) arcDeg(hinge.x,hinge.y,r,A1,A2); else arcDeg(hinge.x,hinge.y,r,A2,A1);
       }
+      if(o.kind==='p2h'){
+        const sd=((o.flip||0)&2)?-1:1, r=g.sw/2, mid={x:(g.p1.x+g.p2.x)/2, y:(g.p1.y+g.p2.y)/2};
+        for(const hinge of [g.p1,g.p2]){
+          const le={x:hinge.x+g.nx*sd*r, y:hinge.y+g.ny*sd*r}; line('VANOS',hinge,le);
+          const A1=Math.atan2(-(le.y-hinge.y), le.x-hinge.x)*180/Math.PI, A2=Math.atan2(-(mid.y-hinge.y), mid.x-hinge.x)*180/Math.PI;
+          if(((A2-A1)%360+360)%360<=180) arcDeg(hinge.x,hinge.y,r,A1,A2); else arcDeg(hinge.x,hinge.y,r,A2,A1);
+        }
+      }
+      if(o.kind==='pcor' || o.kind==='cort'){
+        const fl=o.flip||0, sd=(fl&2)?-1:1, of=g.w.t/2+0.03;
+        const a={x:g.p1.x+g.nx*sd*of, y:g.p1.y+g.ny*sd*of}, b={x:g.p2.x+g.nx*sd*of, y:g.p2.y+g.ny*sd*of}; line('VANOS',a,b);
+        if(o.kind==='pcor'){ const dir=(fl&1)?-1:1, st=dir>0?b:a; line('VANOS',st,{x:st.x+g.ux*dir*g.sw, y:st.y+g.uy*dir*g.sw}); }
+      }
       const ang=upDeg(g.p1,g.p2); const tnx=-Math.sin(ang), tny=Math.cos(ang); const mx=(g.p1.x+g.p2.x)/2, myD=-(g.p1.y+g.p2.y)/2, off=h+0.12;
       const t=`${o.name} a=${fmt(o.len)}`+(o.off!=null?` d=${fmt(o.off)}`:'')+(o.h!=null?` h=${fmt(o.h)}`:'')+(o.kind==='win'?` ap=${fmt(sillOf(o))}`:'');
       text(o.len!=null?'VANOS':'SIN_MEDIR', mx-tnx*off, -(myD-tny*off), 0.1, t, ang*180/Math.PI);
@@ -2057,7 +2097,7 @@ function buildRevitJSON(){
     walls: P.walls.filter(w=>len(w)>1e-6).map(w=>{ const H=wallHeight(w); return {id:w.id, name:w.name, kind:w.type==='ext'?'muro':'tabique', thickness:w.t,
       start:pt(w.a), end:pt(w.b), height:r3(H.v), height_from:H.src, measured:w.len, face:faceOf(w)}; }),
     openings: P.openings.map(o=>{ const g=opGeom(o); if(!g) return null;
-      return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening'}[o.kind], wall:o.wall,
+      return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening', pcor:'door', p2h:'door', cort:'door'}[o.kind], type:OPNAME[o.kind], wall:o.wall,
         center:r3(g.c), width:r3(o.len ?? OPDEF[o.kind]), height:r3(opHeight(o)), sill:r3(sillOf(o)), flip:o.flip||0, measured:o.len!=null}; }).filter(Boolean),
     rooms: P.labels.map(l=>({name:l.text, at:pt(l), height:l.h})),
     grids: P.axes.map(ax=>{ const g=axisGeom(ax); return {name:ax.name, start:pt({x:g.e1.x-g.u.x, y:g.e1.y-g.u.y}), end:pt({x:g.e2.x+g.u.x, y:g.e2.y+g.u.y}), measured:g.src!=='croquis'}; }),
