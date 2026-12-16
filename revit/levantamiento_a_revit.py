@@ -7,6 +7,8 @@ ubica en el nivel más bajo del modelo (o en el nivel indicado en IN[1]); cada n
 usa el nivel de Revit que esté a su cota (NPT) o se crea uno nuevo con su vista de planta. En cada nivel crea:
   - Tipos de muro "Levantamiento NN cm" (una capa, según espesor) y muros nativos por su eje, con su altura.
   - Puertas, ventanas y ventanales: duplica un tipo de la familia cargada con el ancho y alto medidos.
+  - Portón corredero, portón de 2 hojas y cortina comercial: cada uno con su propia familia de puertas
+    (la indicada en IN[5]–IN[7], o la primera cuyo nombre lo sugiera); si no hay, usa la de puertas y avisa.
   - Vanos vacíos: aberturas rectangulares en el muro.
   - Habitaciones con el nombre y la altura de cada recinto.
   - Pilares: columnas estructurales (o arquitectónicas si no hay) con su sección, altura y giro.
@@ -18,6 +20,9 @@ Entradas:
   IN[2]  (opcional) texto que contenga el nombre de la familia de puertas a usar
   IN[3]  (opcional) texto que contenga el nombre de la familia de ventanas a usar
   IN[4]  (opcional) texto que contenga el nombre de la familia de pilares a usar
+  IN[5]  (opcional) texto que contenga el nombre de la familia de portón corredero
+  IN[6]  (opcional) texto que contenga el nombre de la familia de portón de 2 hojas
+  IN[7]  (opcional) texto que contenga el nombre de la familia de cortina comercial
 Ejecutar UNA sola vez en modo Manual: cada ejecución vuelve a crear los elementos.
 """
 import clr, json, math
@@ -42,6 +47,13 @@ level_name = _in(1)
 door_hint = (_in(2) or '').lower()
 win_hint = (_in(3) or '').lower()
 col_hint = (_in(4) or '').lower()
+
+# tipos especiales de vano: (texto en IN[i], palabras con que se reconoce la familia si IN[i] está vacío, nombre)
+GATES = {
+    'sliding_gate':    ((_in(5) or '').lower(), ['porton corred', 'portón corred', 'correder', 'corrediz', 'sliding'], 'portón corredero'),
+    'double_gate':     ((_in(6) or '').lower(), ['2 hojas', 'dos hojas', 'doble hoja', 'porton', 'portón', 'double', 'gate'], 'portón de 2 hojas'),
+    'rolling_shutter': ((_in(7) or '').lower(), ['cortina', 'enrollab', 'roll', 'shutter', 'overhead', 'seccional'], 'cortina comercial'),
+}
 
 FT = 1.0 / 0.3048
 def ft(m): return float(m) * FT
@@ -153,11 +165,42 @@ def set_len(elem, names, bips, value):
             return True
     return False
 
+gate_cache = {}
+gate_warned = set()
+def gate_symbols(sub):
+    # familias de puertas para portones y cortinas; None si no hay una propia
+    if sub in gate_cache:
+        return gate_cache[sub]
+    hint, words, label = GATES[sub]
+    syms = list(FilteredElementCollector(doc).OfClass(FamilySymbol).OfCategory(BuiltInCategory.OST_Doors).ToElements())
+    found = None
+    if hint:
+        found = [s for s in syms if hint in family_name(s).lower()] or None
+        if not found:
+            report.append('Aviso: no hay familia de puertas que contenga "%s" para %s' % (hint, label))
+    if not found:
+        for wd in words:
+            # un portón de 2 hojas no debe tomar la familia de portón corredero
+            pref = [s for s in syms if wd in family_name(s).lower()
+                    and not (sub == 'double_gate' and any(x in family_name(s).lower() for x in ('corred', 'corrediz', 'sliding')))]
+            if pref:
+                found = pref
+                break
+    if found:
+        report.append('Familia para %s: %s' % (label, family_name(found[0])))
+    gate_cache[sub] = found
+    return found
+
 sym_cache = {}
-def symbol_for(kind, w, h):
+def symbol_for(kind, w, h, sub=None):
     cat = BuiltInCategory.OST_Doors if kind == 'door' else BuiltInCategory.OST_Windows
     hint = door_hint if kind == 'door' else win_hint
-    base_list = symbols(cat, hint)
+    base_list = gate_symbols(sub) if sub in GATES else None
+    if base_list is None:
+        if sub in GATES and sub not in gate_warned:
+            gate_warned.add(sub)
+            report.append('Aviso: no hay familia de %s cargada; se usó la familia de puertas (carga una y vuelve a ejecutar)' % GATES[sub][2])
+        base_list = symbols(cat, hint)
     if not base_list:
         return None
     base = base_list[0]
@@ -278,7 +321,8 @@ for lv in data['levels']:
                 n_open += 1
                 continue
             kind = 'door' if o['kind'] == 'door' else 'window'
-            sym = symbol_for(kind, width, height)
+            sub = o.get('subkind')
+            sym = symbol_for(kind, width, height, sub)
             if sym is None:
                 report.append('  No hay familias de %s cargadas: se omitió %s' % ('puertas' if kind == 'door' else 'ventanas', o['name']))
                 continue
@@ -298,6 +342,10 @@ for lv in data['levels']:
             m = inst.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)
             if m:
                 m.Set(o['name'])
+            if o.get('type'):
+                cm = inst.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)
+                if cm and not cm.IsReadOnly:
+                    cm.Set(o['type'])
             n_inst += 1
         except Exception as ex:
             report.append('  Error en vano %s: %s' % (o.get('name'), ex))
@@ -343,7 +391,7 @@ for lv in data['levels']:
             n_cols += 1
         except Exception as ex:
             report.append('  Error en pilar %s: %s' % (c.get('name'), ex))
-    report.append('  Muros: %d · Puertas y ventanas: %d · Vanos: %d · Pilares: %d · Habitaciones: %d' % (len(walls), n_inst, n_open, n_cols, n_rooms))
+    report.append('  Muros: %d · Puertas, portones y ventanas: %d · Vanos: %d · Pilares: %d · Habitaciones: %d' % (len(walls), n_inst, n_open, n_cols, n_rooms))
 
 TransactionManager.Instance.TransactionTaskDone()
 

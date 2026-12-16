@@ -2097,7 +2097,7 @@ function buildRevitJSON(){
     walls: P.walls.filter(w=>len(w)>1e-6).map(w=>{ const H=wallHeight(w); return {id:w.id, name:w.name, kind:w.type==='ext'?'muro':'tabique', thickness:w.t,
       start:pt(w.a), end:pt(w.b), height:r3(H.v), height_from:H.src, measured:w.len, face:faceOf(w)}; }),
     openings: P.openings.map(o=>{ const g=opGeom(o); if(!g) return null;
-      return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening', pcor:'door', p2h:'door', cort:'door'}[o.kind], type:OPNAME[o.kind], wall:o.wall,
+      return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening', pcor:'door', p2h:'door', cort:'door'}[o.kind], subkind:{pcor:'sliding_gate', p2h:'double_gate', cort:'rolling_shutter'}[o.kind]||null, type:OPNAME[o.kind], wall:o.wall,
         center:r3(g.c), width:r3(o.len ?? OPDEF[o.kind]), height:r3(opHeight(o)), sill:r3(sillOf(o)), flip:o.flip||0, measured:o.len!=null}; }).filter(Boolean),
     rooms: P.labels.map(l=>({name:l.text, at:pt(l), height:l.h})),
     grids: P.axes.map(ax=>{ const g=axisGeom(ax); return {name:ax.name, start:pt({x:g.e1.x-g.u.x, y:g.e1.y-g.u.y}), end:pt({x:g.e2.x+g.u.x, y:g.e2.y+g.u.y}), measured:g.src!=='croquis'}; }),
