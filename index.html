@@ -154,7 +154,7 @@ const APP_VERSION = '2026-11-25 · ejes y escuadra';
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
 const STORE = 'levantamientos_v1';
-const DEF_SET = {tExt:0.20, tTab:0.10, ortho:true, auto:true, faceDef:'int', square:true, sillDef:0.90, hDef:2.40, slabDef:0.20, ghost:true};
+const DEF_SET = {tExt:0.20, tTab:0.10, ortho:true, auto:true, fit:true, faceDef:'int', square:true, sillDef:0.90, hDef:2.40, slabDef:0.20, ghost:true};
 const OPDEF = {door:0.80, win:1.20, fwin:1.80, gap:0.90};
 const OPNAME = {door:'Puerta', win:'Ventana', fwin:'Ventanal', gap:'Vano vacío'};
 const OPPRE = {door:'P', win:'V', fwin:'VT', gap:'VN'};
@@ -1004,10 +1004,10 @@ function renderProps(){
     box.querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{ pushUndo(); e.use = b.dataset.use==='1'; save(); renderProps(); });
     if($('#pWH')) $('#pWH').onchange=ev=>{ const v=num(ev.target.value); pushUndo(); e.h=v==null?null:r3(v); save(); renderProps(); };
     $('#pMore').onclick=()=>{ moreOpen=!moreOpen; renderProps(); ensureVisible(); draw(); };
-    $('#pLen').onchange=ev=>{ const v=num(ev.target.value); pushUndo(); e.len = v==null?null:r3(v); save(); renderProps(); draw(); };
+    $('#pLen').onchange=ev=>{ const v=num(ev.target.value); pushUndo(); e.len = v==null?null:r3(v); if(isWall) autoFit(e); save(); renderProps(); draw(); };
     if(isWall){
       box.querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>{ const ty=b.dataset.ty; if(ty===e.type) return; pushUndo(); e.type=ty; e.t= ty==='ext'?db.settings.tExt:db.settings.tTab; e.name=nextName(ty==='ext'?'M':'T'); save(); renderProps(); draw(); });
-      $('#pT').onchange=ev=>{ const v=num(ev.target.value); if(v>0){ pushUndo(); e.t=r3(v); save(); draw(); } };
+      $('#pT').onchange=ev=>{ const v=num(ev.target.value); if(v>0){ pushUndo(); e.t=r3(v); autoFit(e); save(); draw(); } };
     }
     if($('#pFit')) $('#pFit').onclick=()=>fitStroke(e);
     if(isWall){
@@ -1019,7 +1019,7 @@ function renderProps(){
       box.querySelectorAll('[data-unal]').forEach(b=>b.onclick=()=>{ const [a,c]=b.dataset.unal.split('-').map(Number); pushUndo(); P.aligns=P.aligns.filter(al=>!(al.a===a&&al.b===c)); save(); renderProps(); });
     }
   }
-  box.querySelectorAll('[data-face]').forEach(b=>b.onclick=ev=>{ ev.preventDefault(); const f=b.dataset.face; if(f===faceOf(e)) return; pushUndo(); e.face=f; save(); renderProps(); draw(); });
+  box.querySelectorAll('[data-face]').forEach(b=>b.onclick=ev=>{ ev.preventDefault(); const f=b.dataset.face; if(f===faceOf(e)) return; pushUndo(); e.face=f; if(sel.kind==='wall') autoFit(e); save(); renderProps(); draw(); });
   $('#pClose').onclick=()=>select(null);
   if($('#pNext')) $('#pNext').onclick=()=>{ const n=nextUnmeasured(e.id); if(n) select(n); else toast('Todo está medido ✔'); };
   if($('#pUseLast')) $('#pUseLast').onclick=()=>assignMeasure(lastMeasure, true);
@@ -1091,12 +1091,20 @@ function splitWall(w, t){
   sel={kind:'wall', id:w.id}; save(); renderProps(); draw();
   toast(`${w.name} quedó dividido en ${w.name} y ${w2.name}`+(had?'. Mide los dos tramos.':''), 3000);
 }
-function fitStroke(e){
-  const L=len(e); if(!e.len || L<1e-6) return; const T=e.t!=null ? axisTarget(e) : e.len; pushUndo();
-  const ux=(e.b.x-e.a.x)/L, uy=(e.b.y-e.a.y)/L; const dx=e.a.x+ux*T-e.b.x, dy=e.a.y+uy*T-e.b.y; const ox=e.b.x, oy=e.b.y;
+function fitStroke(e, auto){
+  const L=len(e); if(!e.len || L<1e-6) return; const T=e.t!=null ? axisTarget(e) : e.len;
+  if(Math.abs(T-L)<1e-4){ if(!auto) toast('El trazo ya calza con la medida'); return; }
+  if(!auto) pushUndo();
+  // se mueve el extremo final (b), salvo que ese extremo ya esté amarrado a otro muro medido y el inicial no
+  const fixedAt=q=>P.walls.some(x=>x!==e && x.len!=null && (near(x.a,q,1e-6)||near(x.b,q,1e-6)));
+  const moveA = fixedAt(e.b) && !fixedAt(e.a);
+  const ux=(e.b.x-e.a.x)/L, uy=(e.b.y-e.a.y)/L; const from=moveA?e.a:e.b, base=moveA?e.b:e.a, sg=moveA?-1:1;
+  const dx=base.x+sg*ux*T-from.x, dy=base.y+sg*uy*T-from.y; const ox=from.x, oy=from.y;
   for(const p of endpoints()) if(Math.abs(p.x-ox)<1e-6 && Math.abs(p.y-oy)<1e-6){ p.x+=dx; p.y+=dy; }
-  reattach(); save(); draw(); toast('Trazo ajustado a '+fmt(e.len)+' m');
+  reattach(); save(); draw(); if(!auto) toast('Trazo ajustado a '+fmt(e.len)+' m');
 }
+/* al medir un muro, su trazo se ajusta solo a la medida (Ajustes → «Ajustar el trazo del muro al medirlo») */
+function autoFit(e){ if(db.settings.fit!==false && e && P.walls.includes(e) && e.len!=null) fitStroke(e, true); }
 
 /* ============ Rectificar planta con las medidas ============ */
 function solveLin(M, v){
@@ -1264,7 +1272,7 @@ function renumber(){
 /* ============ Medidas ============ */
 function assignMeasure(m, manual){
   const e=getEl(sel); if(!e || !FIELDS[sel.kind]) return false;
-  const f = sel.kind==='label' ? 'h' : (sel.field || 'len'); pushUndo(); e[f]=r3(m); save();
+  const f = sel.kind==='label' ? 'h' : (sel.field || 'len'); pushUndo(); e[f]=r3(m); if(sel.kind==='wall' && f==='len') autoFit(e); save();
   const COLF={w:'ancho', d:'largo', off:'distancia', r1v:'distancia 1', r2v:'distancia 2'};
   if(sel.kind==='axis'){ toast(`Eje ${e.name}: ${fmt(m)} m`); vibrate(40); renderProps(); draw(); return true; }
   const lbl = sel.kind==='open' ? `${e.name} ${f==='len'?'ancho':f==='off'?'distancia':'alto'}` : sel.kind==='label' ? `${e.text} altura` : sel.kind==='col' ? `${e.name} ${COLF[f]||f}` : e.name;
@@ -2101,6 +2109,7 @@ function openMenu(){
     <div class="f">Espesor tabique (m)<input id="sTab" type="number" step="0.01" inputmode="decimal" value="${s.tTab}"></div></div>
     <label class="tg">Enganchar a 0° / 45° / 90°<input type="checkbox" id="sOrtho" ${s.ortho?'checked':''}></label>
     <label class="tg">Tras medir, pasar al siguiente sin medir<input type="checkbox" id="sAuto" ${s.auto?'checked':''}></label>
+    <label class="tg">Ajustar el trazo del muro al medirlo<input type="checkbox" id="sFit" ${s.fit!==false?'checked':''}></label>
     <div class="grid2"><div class="f">Antepecho ventanas (m)<input id="sSill" type="number" step="0.01" inputmode="decimal" value="${s.sillDef??0.9}"></div>
     <div class="f">Losa entre niveles (m)<input id="sSlab" type="number" step="0.01" inputmode="decimal" value="${s.slabDef??0.2}"></div>
     <div class="f">Altura muros sin recinto (m)<input id="sHDef" type="number" step="0.01" inputmode="decimal" value="${s.hDef??2.4}"></div></div>
@@ -2137,6 +2146,7 @@ function openMenu(){
   $('#sTab').onchange=e=>{ const v=num(e.target.value); if(v>0){ db.settings.tTab=v; save(); } };
   $('#sOrtho').onchange=e=>{ db.settings.ortho=e.target.checked; save(); orthoLabel(); };
   $('#sAuto').onchange=e=>{ db.settings.auto=e.target.checked; save(); };
+  $('#sFit').onchange=e=>{ db.settings.fit=e.target.checked; save(); };
   $('#xRVT').onclick=async()=>{
     if(!P.walls.length) return toast('Aún no hay muros');
     if(!(await offerRectifyAll('Revit reciba la planta a escala real'))) return;
