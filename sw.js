@@ -1,6 +1,6 @@
 // Guarda la app en la tablet para que funcione sin internet.
 // Con conexión siempre busca la versión nueva; sin conexión usa la guardada.
-const CACHE = 'levantamiento-v1';
+const CACHE = 'levantamiento-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './lib/jspdf.umd.min.js', './lib/jspdf.plugin.autotable.min.js'];
 

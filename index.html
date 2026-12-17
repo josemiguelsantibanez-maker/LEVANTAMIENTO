@@ -111,6 +111,7 @@ button.ghost{background:transparent}
     <button class="tool" data-tool="dim"><svg viewBox="0 0 24 24"><path d="M4 18L20 6M4 14v8M20 2v8"/></svg>Cota</button>
     <button class="tool" data-tool="axis"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.8"/><path d="M12 8v14" stroke-dasharray="4 2 1 2"/></svg>Eje</button>
     <button class="tool" data-tool="txt"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13"/></svg>Texto</button>
+    <button class="tool" data-tool="piso"><svg viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><path d="M8 7v10M3 12h10"/><path d="M8 7a5 5 0 015 5H8zM8 17a5 5 0 01-5-5h5z" fill="currentColor"/><path d="M15 12h7"/></svg>Piso</button>
     <button class="tool" data-tool="foto"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>Foto</button>
     <button class="tool" data-tool="sel"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg>Elegir</button>
     <span class="sep"></span>
@@ -152,7 +153,7 @@ button.ghost{background:transparent}
 
 <script>
 "use strict";
-const APP_VERSION = '2026-11-25 · ejes y escuadra';
+const APP_VERSION = '2026-12-17 · cotas de piso';
 /* ============ Constantes y estado ============ */
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
@@ -209,10 +210,10 @@ function saveNow(){
   }catch(e){ toast('No se pudo guardar en el teléfono'); }
 }
 /* ============ Niveles ============ */
-const LV_KEYS=['walls','dims','labels','openings','cols','axes','photos','aligns','cnt','fcnt','dirty','rectified'];
+const LV_KEYS=['walls','dims','labels','openings','cols','axes','photos','aligns','pisos','cnt','fcnt','dirty','rectified'];
 const LV_NAMES=['1er','2do','3er','4to','5to','6to','7mo','8vo'];
 function levelName(i){ return (LV_NAMES[i]||(i+1)+'°')+' nivel'; }
-function normLevel(L){ for(const k of ['walls','dims','labels','openings','cols','axes','photos','aligns']) L[k]=L[k]||[]; L.cnt=L.cnt||{}; L.fcnt=L.fcnt||0; return L; }
+function normLevel(L){ for(const k of ['walls','dims','labels','openings','cols','axes','photos','aligns','pisos']) L[k]=L[k]||[]; L.cnt=L.cnt||{}; L.fcnt=L.fcnt||0; return L; }
 function blankLevel(i){ return normLevel({id:'L'+Date.now()+Math.floor(Math.random()*1000), name:levelName(i), npt:null, slab:null, dirty:true, rectified:false}); }
 function loadLevel(p,i){ p.cur=i; const L=p.levels[i]; for(const k of LV_KEYS) p[k]=L[k]; }
 function syncLevel(p){ p=p||P; if(!p||!p.levels||p.walls===undefined) return; const L=p.levels[p.cur||0]; if(!L) return; for(const k of LV_KEYS) L[k]=p[k]; }   // solo si el nivel activo está cargado
@@ -235,6 +236,10 @@ function nptOf(i, p){
   if(p.levels.slice(0,i).some(x=>x.npt!=null)) return up();
   return nptOf(i+1,p)-levelH(L)-slabOf(L);
 }
+/* cotas de piso dentro de una misma planta (desniveles por pendiente): desnivel d con signo sg respecto al piso del nivel */
+function pisoNPT(e, i, p){ return e.d==null ? null : nptOf(i==null?(p||P).cur:i, p) + (e.sg<0?-1:1)*e.d; }
+function nearLabel(z, p){ let b=null,bd=Infinity; for(const l of (p||P).labels){ const d=Math.hypot(l.x-z.x,l.y-z.y); if(d<bd){ bd=d; b=l; } } return bd<4 ? b : null; }   // recinto al que pertenece la cota de piso
+function pisoTxt(e, i, p){ const v=pisoNPT(e,i,p); return 'NPT '+(v==null?'?':fmtNPT(v)); }
 function fmtNPT(v){ v=Math.round((v||0)*1000)/1000; return Math.abs(v)<0.0005 ? '±0.00' : (v>0?'+':'−')+Math.abs(v).toFixed(2); }
 function withLevel(i, fn){
   const prev=P.cur, us=undoStack, s0=sel; syncLevel(); loadLevel(P,i); undoStack=[]; sel=null;
@@ -339,10 +344,10 @@ function segDist(px,py,ax,ay,bx,by){
 }
 const len = e => Math.hypot(e.b.x-e.a.x, e.b.y-e.a.y);
 const num = v => { const n=parseFloat(String(v).replace(',','.')); return isNaN(n)?null:n; };
-function arrOf(kind, p){ p=p||P; return kind==='wall'?p.walls : kind==='dim'?p.dims : kind==='open'?p.openings : kind==='col'?p.cols : kind==='axis'?p.axes : kind==='photo'?p.photos : p.labels; }
+function arrOf(kind, p){ p=p||P; return kind==='wall'?p.walls : kind==='dim'?p.dims : kind==='open'?p.openings : kind==='col'?p.cols : kind==='axis'?p.axes : kind==='photo'?p.photos : kind==='piso'?p.pisos : p.labels; }
 function getEl(s){ if(!s) return null; return arrOf(s.kind).find(e=>e.id===s.id)||null; }
 function wallOf(o, p){ return (p||P).walls.find(w=>w.id===o.wall); }
-function snapshot(){ return JSON.stringify({walls:P.walls, dims:P.dims, labels:P.labels, openings:P.openings, cols:P.cols, axes:P.axes, aligns:P.aligns, cnt:P.cnt, seq:P.seq, dirty:P.dirty!==false, rectified:!!P.rectified,
+function snapshot(){ return JSON.stringify({walls:P.walls, dims:P.dims, labels:P.labels, openings:P.openings, cols:P.cols, axes:P.axes, aligns:P.aligns, pisos:P.pisos, cnt:P.cnt, seq:P.seq, dirty:P.dirty!==false, rectified:!!P.rectified,
   fcnt:P.fcnt, phMeta:P.photos.map(f=>({id:f.id,x:f.x,y:f.y,name:f.name,dir:f.dir}))}); }
 function pushUndo(){ undoStack.push(snapshot()); if(undoStack.length>80) undoStack.shift(); P.dirty=true; }
 function restoreSnapshot(s){
@@ -407,7 +412,7 @@ function resize(){
 function bounds(p){
   p = p||P; let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   const add=q=>{x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y)};
-  p.walls.forEach(w=>{add(w.a);add(w.b)}); p.dims.forEach(d=>{add(d.a);add(d.b)}); p.labels.forEach(l=>add(l));
+  p.walls.forEach(w=>{add(w.a);add(w.b)}); p.dims.forEach(d=>{add(d.a);add(d.b)}); p.labels.forEach(l=>add(l)); (p.pisos||[]).forEach(z=>add(z));
   p.photos.forEach(f=>{ if(f.x!=null) add(f); }); (p.cols||[]).forEach(c=>{ const g=colGeom(c,p); if(g) add(g.c); });
   return isFinite(x0) ? {x0,y0,x1,y1} : null;
 }
@@ -723,6 +728,17 @@ function renderPlan(c, v, o){
   for(const l of p.labels){ const q=S(l); const sl=isSel('label',l.id);
     haloText(c, l.text, q.x, q.y, 0, `600 ${13*k}px system-ui`, sl?'#0f6fde':'#1f2a37');
     if(l.h!=null || sl) haloText(c, 'h = '+(l.h!=null?fmt(l.h):'?'), q.x, q.y+15*k, 0, `600 ${11*k}px system-ui`, l.h!=null?'#15803d':'#d97706'); }
+  // cotas de piso (símbolo de nivel: círculo con cuadrantes llenos)
+  const li=o.li ?? p.cur;
+  for(const z of (p.pisos||[])){ const q=S(z); const sl=isSel('piso',z.id); const r=7*k; const col= sl?'#0f6fde':'#1f2a37';
+    c.fillStyle='#fff'; c.strokeStyle=col; c.lineWidth=1.4*k; c.beginPath(); c.arc(q.x,q.y,r,0,7); c.fill(); c.stroke();
+    c.fillStyle=col; c.beginPath(); c.moveTo(q.x,q.y); c.arc(q.x,q.y,r,-Math.PI/2,0); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(q.x,q.y); c.arc(q.x,q.y,r,Math.PI/2,Math.PI); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(q.x-r-3*k,q.y); c.lineTo(q.x+r+3*k,q.y); c.moveTo(q.x,q.y-r-3*k); c.lineTo(q.x,q.y+r+3*k); c.stroke();
+    const t=pisoTxt(z, li, p); c.font=`700 ${12*k}px system-ui`; const tw=c.measureText(t).width;
+    haloText(c, t, q.x+r+6*k+tw/2, q.y-r-2*k, 0, `700 ${12*k}px system-ui`, sl?'#0f6fde':(z.d!=null?'#0e7490':'#d97706'));
+    c.strokeStyle= sl?'#0f6fde':'#0e7490'; c.lineWidth=1*k; c.beginPath(); c.moveTo(q.x+r*0.7,q.y-r*0.7); c.lineTo(q.x+r+5*k,q.y-r+4*k); c.lineTo(q.x+r+8*k+tw,q.y-r+4*k); c.stroke();
+  }
   // marcadores de fotos
   for(const f of p.photos){
     if(f.x==null) continue; const q=S(f); const r=11*k;
@@ -752,6 +768,7 @@ function countFields(p){
   for(const e of [...p.walls,...p.dims]){ n++; if(e.len!=null) m++; }
   for(const o of p.openings){ n+=2; if(o.len!=null) m++; if(o.off!=null) m++; }
   for(const c of (p.cols||[])){ for(const f of colFields(c,p)){ n++; if(c[f]!=null) m++; } }
+  for(const z of (p.pisos||[])){ n++; if(z.d!=null) m++; }
   return {n,m};
 }
 function draw(){
@@ -861,6 +878,8 @@ function hitTest(sx, sy){
   let best=null, bd=Infinity;
   for(const f of P.photos){ if(f.x==null) continue; const q=w2s(f); const d=Math.hypot(q.x-sx,q.y-sy); if(d<20 && d<bd){ bd=d; best={kind:'photo',id:f.id}; } }
   if(best) return best;
+  for(const z of P.pisos){ const q=w2s(z); const d=Math.hypot(q.x-sx,q.y-sy); if(d<22 && d<bd){ bd=d; best={kind:'piso',id:z.id,field:'d'}; } }
+  if(best) return best;
   for(const l of P.labels){ const q=w2s(l); const d=Math.hypot(q.x-sx,q.y-sy); if(d<26 && d<bd){ bd=d; best={kind:'label',id:l.id}; } }
   if(best) return best;
   for(const cl of P.cols){ const g=colGeom(cl); if(!g) continue; const q=w2s(g.c); const d=Math.hypot(q.x-sx,q.y-sy); if(d<Math.max(20,Math.max(g.W,g.D)*view.s/2+8) && d<bd){ bd=d; best={kind:'col',id:cl.id,field:colFields(cl)[0]}; } }
@@ -890,7 +909,7 @@ function ensureVisible(){
   if(c.y<110){ view.oy+=110-c.y; }
 }
 function select(s){ if(s && s.kind==='photo'){ openPhoto(s.id); return; } sel=s; renderProps(); ensureVisible(); draw(); }
-const FIELDS = {wall:['len'], dim:['len'], open:['len','off'], label:['h'], col:['w','d'], axis:['off']};
+const FIELDS = {wall:['len'], dim:['len'], open:['len','off'], label:['h'], col:['w','d'], axis:['off'], piso:['d']};
 const fieldsOf = (kind, e) => kind==='col' ? colFields(e) : FIELDS[kind];
 function measurable(){
   return [...P.walls.map(e=>({e,kind:'wall'})), ...P.dims.map(e=>({e,kind:'dim'})), ...P.openings.map(e=>({e,kind:'open'})), ...P.cols.map(e=>({e,kind:'col'}))].sort((x,y)=>x.e.id-y.e.id);
@@ -966,6 +985,22 @@ function renderProps(){
       const par = r1 && Math.abs(ux1*(r1.b.x-r1.a.x)/len(r1)+uy1*(r1.b.y-r1.a.y)/len(r1))>0.5;
       if(par){ e.r1w=near1.id; e.r1s=Math.sign(dd)||1; e.r1v=null; } else { e.r2w=near1.id; e.r2s=Math.sign(dd)||1; e.r2v=null; }
       e.x=g.c.x; e.y=g.c.y; save(); renderProps(); draw(); };
+  } else if(sel.kind==='piso'){
+    const base=nptOf(P.cur), v=pisoNPT(e), up=e.sg>=0;
+    box.innerHTML=`<div class="row"><span class="name">Cota de piso</span>
+        <span class="val ${e.d!=null?'okv':'miss'}" style="font-size:18px">${pisoTxt(e)}</span><button class="ghost" id="pClose">✕</button></div>
+      <div class="row"><span class="sub">Piso de ${esc(P.levels[P.cur].name)}: ${fmtNPT(base)}. Esta zona</span>
+        <span class="seg"><button data-zs="1" class="${up?'on':''}">▲ Sube</button><button data-zs="-1" class="${!up?'on':''}">▼ Baja</button></span></div>
+      <div class="row"><label>Desnivel <input id="pZd" class="tgt" type="number" inputmode="decimal" step="0.01" min="0" value="${e.d??''}" placeholder="m" style="width:72px"></label>
+        <label>o NPT directo <input id="pZv" type="text" inputmode="text" value="${v==null?'':v.toFixed(2)}" placeholder="${base.toFixed(2)}" style="width:76px"></label>
+        <button id="pZ0" title="Mismo piso del nivel">= ${fmtNPT(base)}</button></div>
+      <div class="row">${lastMeasure!=null?`<button id="pUseLast">Usar ${fmt(lastMeasure)}</button>`:''}<button class="danger" id="pDel" style="margin-left:auto">Borrar</button></div>
+      ${bt.state==='on'?'<div class="row waiting">● Dispara la huincha de un piso al otro: se guarda como desnivel</div>':''}`;
+    const setV=v2=>{ pushUndo(); if(v2==null){ e.d=null; } else { const dd=r3(v2-base); e.d=Math.abs(dd); e.sg=dd<0?-1:1; } save(); renderProps(); draw(); };
+    box.querySelectorAll('[data-zs]').forEach(b=>b.onclick=()=>{ pushUndo(); e.sg=+b.dataset.zs; save(); renderProps(); draw(); });
+    $('#pZd').onchange=ev=>{ const x=num(ev.target.value); pushUndo(); e.d=x==null?null:r3(Math.abs(x)); if(x!=null&&x<0) e.sg=-e.sg||-1; save(); renderProps(); draw(); };
+    $('#pZv').onchange=ev=>{ const x=num(ev.target.value); setV(x==null?null:x); };
+    $('#pZ0').onclick=()=>setV(base);
   } else if(sel.kind==='label'){
     box.innerHTML=`<div class="row"><span class="name">Recinto</span>
         <span class="val ${e.h!=null?'okv':'miss'}" style="font-size:18px">${e.h!=null?'h = '+fmt(e.h)+' m':'sin altura'}</span><button class="ghost" id="pClose">✕</button></div>
@@ -1253,7 +1288,7 @@ function rectify(){
   savePreRect(); pushUndo();
   const disp=nodes.map((q,k)=>({x:q.x, y:q.y, dx:X[2*k]-q.x, dy:X[2*k+1]-q.y}));
   const move=o=>{ let sw=0,sx=0,sy=0; for(const d of disp){ const wt=1/((d.x-o.x)**2+(d.y-o.y)**2+1e-6); sw+=wt; sx+=wt*d.dx; sy+=wt*d.dy; } o.x+=sx/sw; o.y+=sy/sw; };
-  P.labels.forEach(move); P.photos.forEach(f=>{ if(f.x!=null) move(f); }); P.cols.forEach(c=>{ if(c.mode!=='wall') move(c); }); P.axes.forEach(a=>{ move(a.a); move(a.b); });
+  P.labels.forEach(move); P.pisos.forEach(move); P.photos.forEach(f=>{ if(f.x!=null) move(f); }); P.cols.forEach(c=>{ if(c.mode!=='wall') move(c); }); P.axes.forEach(a=>{ move(a.a); move(a.b); });
   for(const q of pts){ const k=idx.get(q); q.x=X[2*k]; q.y=X[2*k+1]; }
   const bad=wallInfo.filter(o=>o.w.len!=null && Math.abs(len(o.w)-o.target)>0.02).map(o=>({w:o.w, got:len(o.w)-(o.target-o.w.len)}));
   const th=SQ.th, angled=SQ.angled.map(w=>{ let deg=(Math.atan2(w.b.y-w.a.y,w.b.x-w.a.x)-th)/DEG; deg=((deg%180)+180)%180; return {w, deg:Math.round(deg*10)/10}; });
@@ -1302,9 +1337,10 @@ function renumber(){
 /* ============ Medidas ============ */
 function assignMeasure(m, manual){
   const e=getEl(sel); if(!e || !FIELDS[sel.kind]) return false;
-  const f = sel.kind==='label' ? 'h' : (sel.field || 'len'); pushUndo(); e[f]=r3(m); if(sel.kind==='wall' && f==='len') autoFit(e); save();
+  const f = sel.kind==='label' ? 'h' : sel.kind==='piso' ? 'd' : (sel.field || 'len'); pushUndo(); e[f]=r3(m); if(sel.kind==='wall' && f==='len') autoFit(e); save();
   const COLF={w:'ancho', d:'largo', off:'distancia', r1v:'distancia 1', r2v:'distancia 2'};
   if(sel.kind==='axis'){ toast(`Eje ${e.name}: ${fmt(m)} m`); vibrate(40); renderProps(); draw(); return true; }
+  if(sel.kind==='piso'){ e.d=r3(Math.abs(m)); if(e.sg==null) e.sg=1; save(); toast(`Desnivel ${fmt(m)} m → ${pisoTxt(e)}`); vibrate(40); renderProps(); draw(); return true; }
   const lbl = sel.kind==='open' ? `${e.name} ${f==='len'?'ancho':f==='off'?'distancia':'alto'}` : sel.kind==='label' ? `${e.text} altura` : sel.kind==='col' ? `${e.name} ${COLF[f]||f}` : e.name;
   toast(`${lbl} = ${fmt(m)} m`); vibrate(40);
   if(db.settings.auto && !manual && sel.kind!=='label' && sel.kind!=='axis'){
@@ -1390,6 +1426,7 @@ function setTool(t){
            col:'Toca <b>sobre un muro</b> para un pilar en el muro, o <b>dentro de un recinto</b> para un pilar aislado (se refiere a los 2 muros más cercanos).',
            dim:'Arrastra para una <b>cota libre</b>: diagonales de control, retiros…',
            txt:'Toca donde quieras escribir el <b>nombre del recinto</b>.',
+           piso:'Toca dentro de la zona que está <b>a otra altura</b> (desnivel por pendiente) para marcar su <b>cota de piso</b>. Indica si sube o baja y mide el desnivel con la huincha.',
            foto:'Pon el dedo <b>donde estás</b> y arrástralo <b>hacia donde apunta la cámara</b>. Para cambiar la dirección de una foto, arrastra desde su cámara.',
            sel:'Toca para elegir · arrastra para mover la vista · arrastra un punto azul o un vano para corregir.'};
   $('#hint').innerHTML = t==='vano' ? '' : Hn[t]+'<br>Dos dedos: mover y zoom.';
@@ -1452,6 +1489,7 @@ cv.addEventListener('pointerdown', e=>{
         const moving=endpoints().filter(z=>near(z,el.a,1e-6)||near(z,el.b,1e-6));
         pushUndo(); gest={type:'move', moving:moving.map(z=>({z, x:z.x, y:z.y})), start:p, moved:false}; return; }
     }
+    if(el && sel.kind==='piso'){ const q=w2s(el); if(Math.hypot(q.x-p.x,q.y-p.y)<26){ pushUndo(); gest={type:'pisomove', z:el, start:p, moved:false}; return; } }
     if(el && sel.kind==='col'){
       const g=colGeom(el); if(g){ const q=w2s(g.c); if(Math.hypot(q.x-p.x,q.y-p.y)<Math.max(26,Math.max(g.W,g.D)*view.s/2+10)){
         const fixed = el.mode==='wall' ? el.off!=null : (el.r1v!=null && el.r2v!=null);
@@ -1478,7 +1516,7 @@ cv.addEventListener('pointermove', e=>{
     if(Math.hypot(p.x-gest.start.x,p.y-gest.start.y)>8) gest.moved=true;
     if(draft){ const s=snapPoint(p.x,p.y,draft.a); draft.b=ptOf(s); draft.snap=s; draw(); }
     else if(gest.foto && gest.moved){ const w=s2w(gest.start.x,gest.start.y); aimDraft={x:w.x, y:w.y, dir:Math.atan2(p.y-gest.start.y, p.x-gest.start.x)}; draw(); }
-    else if((tool==='sel'||tool==='vano'||tool==='txt'||tool==='col') && gest.moved){ view.ox=gest.v0.ox+p.x-gest.start.x; view.oy=gest.v0.oy+p.y-gest.start.y; draw(); }
+    else if((tool==='sel'||tool==='vano'||tool==='txt'||tool==='col'||tool==='piso') && gest.moved){ view.ox=gest.v0.ox+p.x-gest.start.x; view.oy=gest.v0.oy+p.y-gest.start.y; draw(); }
   }
   if(gest.type==='ostretch'){
     if(Math.hypot(p.x-gest.start.x,p.y-gest.start.y)>4) gest.moved=true; if(!gest.moved) return;
@@ -1510,6 +1548,10 @@ cv.addEventListener('pointermove', e=>{
     const d=((p.x-gest.start.x)*gest.n.x+(p.y-gest.start.y)*gest.n.y)/view.s;
     gest.ax.a={x:gest.a0.x+gest.n.x*d, y:gest.a0.y+gest.n.y*d}; gest.ax.b={x:gest.b0.x+gest.n.x*d, y:gest.b0.y+gest.n.y*d}; draw(); return;
   }
+  if(gest.type==='pisomove'){
+    if(Math.hypot(p.x-gest.start.x,p.y-gest.start.y)>4) gest.moved=true; if(!gest.moved) return;
+    const q=s2w(p.x,p.y); gest.z.x=q.x; gest.z.y=q.y; draw(); return;
+  }
   if(gest.type==='colmove'){
     if(Math.hypot(p.x-gest.start.x,p.y-gest.start.y)>4) gest.moved=true; if(!gest.moved) return; const cl=gest.col;
     if(cl.mode==='wall'){ const w=wallOf(cl); if(w){ const a=w2s(w.a), b=w2s(w.b); cl.t=segDist(p.x,p.y,a.x,a.y,b.x,b.y).t; } }
@@ -1530,7 +1572,7 @@ function endPointer(e){
   if(g.type==='aim'){ if(!g.moved){ undoStack.pop(); openPhoto(g.f.id); } else { save(); draw(); toast(g.f.name+': dirección actualizada'); } return; }
   if(g.foto && g.moved && aimDraft){ const a=aimDraft; aimDraft=null; draw(); askPhoto({x:a.x, y:a.y, dir:a.dir}); return; }
   aimDraft=null;
-  if(g.type==='drag'||g.type==='slide'||g.type==='move'||g.type==='colmove'||g.type==='axmove'||g.type==='axend'||g.type==='ostretch'){
+  if(g.type==='drag'||g.type==='slide'||g.type==='move'||g.type==='colmove'||g.type==='axmove'||g.type==='axend'||g.type==='ostretch'||g.type==='pisomove'){
     if(!g.moved){ undoStack.pop(); if(pending){ handlePending(g.start.x,g.start.y); return; } }
     save(); draw(); return; }
   if(draft){
@@ -1573,6 +1615,11 @@ function endPointer(e){
     const w=s2w(g.start.x,g.start.y);
     askText('Nombre del recinto','', 'Ej: Dormitorio 1, Baño, Cocina').then(t=>{ if(!t) return; pushUndo(); const el={id:P.seq++, x:w.x, y:w.y, text:t, h:null}; P.labels.push(el); sel={kind:'label', id:el.id}; save(); renderProps(); ensureVisible(); draw(); });
     return;
+  }
+  if(tool==='piso'){
+    if(h && h.kind==='piso'){ select(h); return; }
+    const w=s2w(g.start.x,g.start.y); pushUndo(); const el={id:P.seq++, x:w.x, y:w.y, d:null, sg:1}; P.pisos.push(el);
+    sel={kind:'piso', id:el.id, field:'d'}; save(); renderProps(); ensureVisible(); draw(); return;
   }
   if(tool==='foto'){
     if(h && h.kind==='photo'){ select(h); return; }
@@ -1796,7 +1843,7 @@ async function shareOrDownload(blob, filename){
 function dxfStr(s){ return String(s).replace(/[^\x20-\x7e]/g, c=>'\\U+'+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0')); }
 function buildDXF(){
   syncLevel(); const L=[]; const add=(...a)=>{ for(const x of a) L.push(String(x)); }; const f=n=>(+n).toFixed(4);
-  const base=[['MUROS',7],['TABIQUES',8],['EJES',9],['EJES_REF',30],['PILARES',1],['VANOS',4],['COTAS',3],['SIN_MEDIR',30],['DIAGONALES',6],['RECINTOS',5],['FOTOS',1],['NOTAS',2]];
+  const base=[['MUROS',7],['TABIQUES',8],['EJES',9],['EJES_REF',30],['PILARES',1],['VANOS',4],['COTAS',3],['SIN_MEDIR',30],['DIAGONALES',6],['RECINTOS',5],['NIVELES_PISO',140],['FOTOS',1],['NOTAS',2]];
   const multi=P.levels.length>1; const layers=[];
   P.levels.forEach((Lv,i)=>{ for(const [n,c] of base) layers.push([(multi?'N'+(i+1)+'_':'')+n, c]); });
   add(0,'SECTION',2,'HEADER',9,'$ACADVER',1,'AC1009',0,'ENDSEC');
@@ -1868,6 +1915,10 @@ function buildDXF(){
       text(d.len!=null?'DIAGONALES':'SIN_MEDIR', mx+tnx*0.1, -(myD+tny*0.1), 0.1, (d.len!=null?fmt(d.len)+faceTag(d):'?')+'  ('+d.name+')', ang*180/Math.PI);
     }
     for(const l of p.labels){ text('RECINTOS', l.x, l.y, 0.2, l.text, 0); if(l.h!=null) text('RECINTOS', l.x, l.y+0.3, 0.14, 'h = '+fmt(l.h), 0); }
+    for(const z of p.pisos){ const r=0.15, lay=z.d!=null?'NIVELES_PISO':'SIN_MEDIR';
+      add(0,'CIRCLE',8,pre+lay,10,f(z.x+DX),20,f(-z.y),30,0,40,f(r));
+      line(lay,{x:z.x-r-0.06,y:z.y},{x:z.x+r+0.06,y:z.y}); line(lay,{x:z.x,y:z.y-r-0.06},{x:z.x,y:z.y+r+0.06});
+      text(lay, z.x+r+0.12+0.55, z.y-r-0.04, 0.14, pisoTxt(z, li, p), 0); }
     for(const ph of p.photos) if(ph.x!=null){
       text('FOTOS', ph.x, ph.y, 0.15, ph.name+(ph.caption?' '+ph.caption:''), 0);
       if(ph.dir!=null){ const L2=0.8, e={x:ph.x+Math.cos(ph.dir)*L2, y:ph.y+Math.sin(ph.dir)*L2}; line('FOTOS', ph, e);
@@ -1912,6 +1963,7 @@ function buildCSV(){
     for(const ax of P.axes){ const g=axisGeom(ax); const R=ax.refw!=null?P.walls.find(x=>x.id===ax.refw):ax.refa!=null?P.axes.find(x=>x.id===ax.refa):null;
       rows.push([N, ax.name, 'Eje', g.src==='medida'&&R?'a '+R.name+(ax.face==='eje'?' (eje)':' (cara)'):g.src==='croquis'?'sin medir':'por '+g.src, '', '', '', n(ax.off), '', '']); }
     for(const l of P.labels) rows.push([N, '', 'Recinto', l.text, '', '', '', '', n(l.h), '']);
+    for(const z of P.pisos) rows.push([N, pisoTxt(z, li), 'Cota de piso', z.d==null?'sin medir':(z.sg<0?'baja ':'sube ')+fmt(z.d)+' desde '+fmtNPT(nptOf(li)), '', n(z.d), '', '', '', '']);
     for(const ph of P.photos) for(const a of ph.arrows) rows.push([N, ph.name+'-'+a.name, 'Cota en foto', ph.caption||'', '', n(a.len), '', '', '', '']);
   }));
   return '﻿'+rows.map(r=>r.map(c=>/[;"\n]/.test(c)?'"'+String(c).replace(/"/g,'""')+'"':c).join(';')).join('\r\n');
@@ -1962,6 +2014,7 @@ async function photoImage(ph){
 }
 function fmtDate(d){ if(!d) return '—'; const [y,m,dd]=d.split('-'); return dd&&m&&y ? `${dd}-${m}-${y}` : d; }
 async function buildReport(){
+  const fmtNPT=v=>window.fmtNPT(v).replace('\u2212','-');   // Helvetica del PDF no tiene el signo menos tipográfico
   const jsPDF=await ensurePdf();
   const doc=new jsPDF({unit:'mm', format:'letter', orientation:'portrait'});
   const PW=215.9, PH=279.4, M=15, CW=PW-2*M, ink=[31,42,55], grey=[107,114,128];
@@ -2048,8 +2101,18 @@ async function buildReport(){
         if(y>PH-50){ doc.addPage(); y=26; }
         doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...ink); doc.text('Recintos'+(multi?' · '+Lv.name:''), M, y);
         doc.autoTable({...TS, startY:y+3, head:[['Recinto','Altura interior (m)','Piso (NPT)']],
-          body:P.labels.map(l=>[l.text, l.h==null?'sin medir':fmt(l.h), fmtNPT(nptOf(li))]), tableWidth:140,
+          body:P.labels.map(l=>{ const z=P.pisos.find(z=>z.d!=null && nearLabel(z)===l); return [l.text, l.h==null?'sin medir':fmt(l.h), fmtNPT(z?pisoNPT(z,li):nptOf(li))]; }), tableWidth:140,
           columnStyles:{1:{halign:'right',fontStyle:'bold'},2:{halign:'right'}}});
+        y=doc.lastAutoTable.finalY+8;
+      }
+      if(P.pisos.length){
+        if(y>PH-50){ doc.addPage(); y=26; }
+        doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...ink); doc.text('Cotas de piso (desniveles en la planta)'+(multi?' · '+Lv.name:''), M, y);
+        const near1=z=>{ const l=nearLabel(z); return l?l.text:''; };
+        doc.autoTable({...TS, startY:y+3, head:[['Zona (recinto cercano)','Desnivel (m)','Piso (NPT)']], tableWidth:140,
+          body:P.pisos.map(z=>[near1(z)||'—', z.d==null?'sin medir':(z.sg<0?'- ':'+ ')+fmt(z.d), z.d==null?'?':fmtNPT(pisoNPT(z,li))]),
+          columnStyles:{1:{halign:'right'},2:{halign:'right',fontStyle:'bold'}},
+          didParseCell:d=>{ if(d.section==='body' && d.cell.raw==='sin medir'){ d.cell.styles.textColor=[217,119,6]; d.cell.styles.fontStyle='italic'; } }});
         y=doc.lastAutoTable.finalY+8;
       }
       const pc=[]; for(const ph of P.photos) for(const a of ph.arrows) pc.push([ph.name, ph.caption||'', a.name, a.len==null?'sin medir':fmt(a.len)]);
@@ -2103,6 +2166,7 @@ function buildRevitJSON(){
       return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening', pcor:'door', p2h:'door', cort:'door'}[o.kind], subkind:{pcor:'sliding_gate', p2h:'double_gate', cort:'rolling_shutter'}[o.kind]||null, type:OPNAME[o.kind], wall:o.wall,
         center:r3(g.c), width:r3(o.len ?? OPDEF[o.kind]), height:r3(opHeight(o)), sill:r3(sillOf(o)), flip:o.flip||0, measured:o.len!=null}; }).filter(Boolean),
     rooms: P.labels.map(l=>({name:l.text, at:pt(l), height:l.h})),
+    floor_marks: P.pisos.map(z=>({at:pt(z), elevation:z.d==null?null:r3(pisoNPT(z,li)), offset:z.d==null?null:r3((z.sg<0?-1:1)*z.d)})),
     grids: P.axes.map(ax=>{ const g=axisGeom(ax); return {name:ax.name, start:pt({x:g.e1.x-g.u.x, y:g.e1.y-g.u.y}), end:pt({x:g.e2.x+g.u.x, y:g.e2.y+g.u.y}), measured:g.src!=='croquis'}; }),
     columns: P.cols.map(c=>{ const g=colGeom(c); if(!g) return null; const H = c.mode==='wall' && g.wall ? wallHeight(g.wall).v : levelH(Lv);
       return {id:c.id, name:c.name, center:pt(g.c), width:r3(c.w??COLDEF), depth:r3(c.d??COLDEF),
