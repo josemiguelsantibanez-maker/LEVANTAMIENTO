@@ -153,7 +153,7 @@ button.ghost{background:transparent}
 
 <script>
 "use strict";
-const APP_VERSION = '2026-12-17 · cotas de piso';
+const APP_VERSION = '2026-12-17 · huincha en todos los campos';
 /* ============ Constantes y estado ============ */
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
@@ -1020,7 +1020,7 @@ function renderProps(){
         <label>Ancho <input data-f="len" class="${f==='len'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.len??''}"></label>
         <label>Dist.● <input data-f="off" class="${f==='off'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.off??''}"></label>
         <label>Alto <input data-f="h" class="${f==='h'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.h??''}" placeholder="${fmt(OPH[e.kind])}"></label>
-        ${e.kind==='win'?`<label>Antepecho <input id="pSill" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.sill??''}" placeholder="${fmt(db.settings.sillDef??0.9)}"></label>`:''}
+        ${e.kind==='win'?`<label>Antepecho <input id="pSill" data-f="sill" class="${f==='sill'?'tgt':''}" style="width:64px" type="number" inputmode="decimal" step="0.01" value="${e.sill??''}" placeholder="${fmt(db.settings.sillDef??0.9)}"></label>`:''}
         ${e.kind==='fwin'?'<span class="sub">desde el piso</span>':''}
       </div>
       <div class="row"><label>Dist. medida desde la cara</label>${`<span class="seg" title="Cara del muro desde donde se tomó la medida">${['int','ext','eje'].map(f=>`<button data-face="${f}" class="${faceOf(e)===f?'on':''}">${FACES[f]}</button>`).join('')}</span>`}</div>
@@ -1038,7 +1038,6 @@ function renderProps(){
       e.t=g.c/g.L; e.ref = e.ref==='b'?'a':'b'; e.off=null;
       if(had){ const g2=opGeom(e); const d = e.ref==='b' ? g2.L-(g2.c+g2.sw/2)-g2.face : (g2.c-g2.sw/2)-g2.face; e.off=r3(Math.max(0,d/g2.k)); }
       save(); renderProps(); draw(); };
-    if($('#pSill')) $('#pSill').onchange=ev=>{ const v=num(ev.target.value); pushUndo(); e.sill=v==null?null:r3(v); save(); };
     if($('#pFlip')) $('#pFlip').onclick=()=>{ pushUndo(); e.flip=((e.flip||0)+1)%4; save(); draw(); };
   } else {
     const isWall = sel.kind==='wall';
@@ -1341,7 +1340,7 @@ function assignMeasure(m, manual){
   const COLF={w:'ancho', d:'largo', off:'distancia', r1v:'distancia 1', r2v:'distancia 2'};
   if(sel.kind==='axis'){ toast(`Eje ${e.name}: ${fmt(m)} m`); vibrate(40); renderProps(); draw(); return true; }
   if(sel.kind==='piso'){ e.d=r3(Math.abs(m)); if(e.sg==null) e.sg=1; save(); toast(`Desnivel ${fmt(m)} m → ${pisoTxt(e)}`); vibrate(40); renderProps(); draw(); return true; }
-  const lbl = sel.kind==='open' ? `${e.name} ${f==='len'?'ancho':f==='off'?'distancia':'alto'}` : sel.kind==='label' ? `${e.text} altura` : sel.kind==='col' ? `${e.name} ${COLF[f]||f}` : e.name;
+  const lbl = sel.kind==='open' ? `${e.name} ${f==='len'?'ancho':f==='off'?'distancia':f==='sill'?'antepecho':'alto'}` : sel.kind==='label' ? `${e.text} altura` : sel.kind==='col' ? `${e.name} ${COLF[f]||f}` : e.name;
   toast(`${lbl} = ${fmt(m)} m`); vibrate(40);
   if(db.settings.auto && !manual && sel.kind!=='label' && sel.kind!=='axis'){
     const rest = fieldsOf(sel.kind, e).find(x=>e[x]==null);
@@ -1349,9 +1348,20 @@ function assignMeasure(m, manual){
   }
   renderProps(); ensureVisible(); draw(); return true;
 }
+const LASER_OWN='[data-f],[data-cf],#pLen,#pH,#pZd,#axOff,#qLen';   // campos que ya reciben la huincha por su elemento
+function laserToFocused(m){
+  // si hay un campo numérico enfocado que no es el campo principal del elemento (antepecho, altura de muro,
+  // espesor, losa, parámetros generales…), la medida va a ese campo y no se pisa otra medida
+  const a=document.activeElement; if(!a || a.tagName!=='INPUT' || a.matches(LASER_OWN)) return false;
+  if(a.type!=='number' && a.inputMode!=='decimal' && !a.matches('[data-lnpt]')) return false;
+  a.value=fmt(m); a.dispatchEvent(new Event('change',{bubbles:true})); toast(`${fmt(m)} m ingresado en el campo marcado`); vibrate(40);
+  return true;
+}
 function onMeasure(m){
   m=r3(m); lastMeasure=m; $$('.last').forEach(x=>x.textContent=fmt(m));
   P.log.push({t:Date.now(), v:m}); if(P.log.length>500) P.log.shift(); save();
+  if(laserToFocused(m)) return;
+  if($('#modal').classList.contains('show') && !PE.open){ toast(`Medida ${fmt(m)} m recibida. Cierra esta ventana o toca un campo para usarla.`, 3000); return; }
   if(PE.open){ pedMeasure(m); return; }
   if(!assignMeasure(m)){ toast(`Medida ${fmt(m)} m recibida. Toca un elemento para asignarla.`, 3000); vibrate(20); renderProps(); }
 }
