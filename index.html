@@ -140,6 +140,8 @@ button.ghost{background:transparent}
     <button class="tool" data-ptool="sel"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-2 6z"/></svg>Elegir</button>
     <span class="sep"></span>
     <button class="tool" id="pUndo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>Deshacer</button>
+    <button class="tool" id="pLens"><svg viewBox="0 0 24 24"><path d="M12 12L3 6M12 12L3 18" /><circle cx="15" cy="12" r="5"/></svg><span id="pLensT">Normal</span></button>
+    <button class="tool" id="pNewPh"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><path d="M12 10v6M9 13h6"/></svg>Otra foto</button>
     <button class="tool" id="pExport"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M4 15v5h16v-5"/></svg>Exportar</button>
     <button class="tool" id="pDelPhoto"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Borrar</button>
   </nav>
@@ -148,12 +150,13 @@ button.ghost{background:transparent}
 <div id="toast"></div>
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <input type="file" id="fileIn" hidden>
+<input type="file" id="fotIn" accept=".json,application/json" hidden>
 <input type="file" id="camIn" accept="image/*" capture="environment" hidden>
 <input type="file" id="galIn" accept="image/*" hidden>
 
 <script>
 "use strict";
-const APP_VERSION = '2026-12-17 · fotos livianas';
+const APP_VERSION = '2026-12-17 · dos equipos';
 /* ============ Constantes y estado ============ */
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
@@ -742,7 +745,7 @@ function renderPlan(c, v, o){
   // marcadores de fotos
   for(const f of p.photos){
     if(f.x==null) continue; const q=S(f); const r=11*k;
-    if(f.dir!=null) drawAim(c, q, f.dir, k);
+    if(f.dir!=null) drawAim(c, q, f.dir, k, false, f.fov);
     c.fillStyle='#1f2a37'; c.beginPath(); c.arc(q.x,q.y,r,0,7); c.fill();
     c.strokeStyle='#fff'; c.lineWidth=1.5*k; c.strokeRect(q.x-6*k,q.y-3.5*k,12*k,8*k); c.beginPath(); c.arc(q.x,q.y+0.5*k,2.5*k,0,7); c.stroke();
     const lx = f.dir!=null ? q.x-Math.cos(f.dir)*(r+12*k) : q.x+r+10*k, ly = f.dir!=null ? q.y-Math.sin(f.dir)*(r+12*k) : q.y;   // rótulo al lado opuesto de la flecha
@@ -753,9 +756,10 @@ function renderPlan(c, v, o){
     const e=getEl(o.sel); if(e && e.a && o.sel.kind!=='axis'){ for(const q of [S(e.a),S(e.b)]){ c.fillStyle='#fff'; c.strokeStyle='#0f6fde'; c.lineWidth=2; c.beginPath(); c.arc(q.x,q.y,7,0,7); c.fill(); c.stroke(); } }
   }
 }
-function drawAim(c, q, dir, k, preview){
-  // cono de visión de la foto (60°) y flecha hacia donde mira
-  const R=46*k, h=Math.PI/6;
+const FOV_N=60, FOV_W=110;   // cono de visión: cámara normal / gran angular
+function drawAim(c, q, dir, k, preview, fov){
+  // cono de visión de la foto y flecha hacia donde mira
+  const R=46*k, h=(fov||FOV_N)/2*Math.PI/180;
   c.fillStyle= preview ? 'rgba(15,111,222,.25)' : 'rgba(15,111,222,.16)'; c.strokeStyle='rgba(15,111,222,.7)'; c.lineWidth=1.2*k;
   c.beginPath(); c.moveTo(q.x,q.y); c.arc(q.x,q.y,R,dir-h,dir+h); c.closePath(); c.fill(); c.stroke();
   const ex=q.x+Math.cos(dir)*(R+8*k), ey=q.y+Math.sin(dir)*(R+8*k);
@@ -789,7 +793,7 @@ function draw(){
     haloText(ctx, '≈'+len(draft).toFixed(2)+'  ·  '+deg+'°', (a.x+b.x)/2, (a.y+b.y)/2-18, 0, 'italic 12px system-ui', '#6b7280');
     for(const sp of [draft.sa, draft.snap]) if(sp && sp.kind!=='grid' && sp.kind!=='ortho'){ const q=w2s(sp); ctx.strokeStyle='#0f6fde'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(q.x,q.y,9,0,7); ctx.stroke(); }
   }
-  if(aimDraft){ const q=w2s(aimDraft); drawAim(ctx, q, aimDraft.dir, 1, true); ctx.fillStyle='#1f2a37'; ctx.beginPath(); ctx.arc(q.x,q.y,11,0,7); ctx.fill(); }
+  if(aimDraft){ const q=w2s(aimDraft); drawAim(ctx, q, aimDraft.dir, 1, true, placingFov()); ctx.fillStyle='#1f2a37'; ctx.beginPath(); ctx.arc(q.x,q.y,11,0,7); ctx.fill(); }
   const c=countFields(); $('#count').textContent = `Medidos ${c.m}/${c.n}`;
 }
 
@@ -1427,7 +1431,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState=
 
 /* ============ Herramientas del plano ============ */
 function setTool(t){
-  tool=t; draft=null;
+  tool=t; draft=null; if(placing && t!=='foto'){ if(placing.url) URL.revokeObjectURL(placing.url); placing=null; }
   $$('.tool[data-tool]').forEach(b=>b.classList.toggle('active', b.dataset.tool===t));
   const Hn={ext:'Arrastra para dibujar un <b>muro de cerramiento</b>. Con Escuadra: Sí queda siempre a 0°/90°; se engancha a extremos, muros y ejes.',
            tab:'Arrastra para dibujar un <b>tabique</b>. Puede partir o terminar sobre un muro.',
@@ -1465,7 +1469,7 @@ cv.addEventListener('pointerdown', e=>{
     const s=snapPoint(p.x,p.y,null); draft={kind:tool, a:ptOf(s), b:{x:s.x,y:s.y}, sa:s, snap:null};
   } else if(tool==='foto'){
     const h=hitTest(p.x,p.y);
-    if(h && h.kind==='photo'){ pushUndo(); gest={type:'aim', f:P.photos.find(x=>x.id===h.id), start:p, moved:false}; return; }
+    if(h && h.kind==='photo' && !placing){ pushUndo(); gest={type:'aim', f:P.photos.find(x=>x.id===h.id), start:p, moved:false}; return; }
     gest.foto=true;
   } else if(tool==='sel'){
     const el=getEl(sel);
@@ -1580,7 +1584,7 @@ function endPointer(e){
   if(pts.size>0) return;
   const g=gest; gest=null;
   if(g.type==='aim'){ if(!g.moved){ undoStack.pop(); openPhoto(g.f.id); } else { save(); draw(); toast(g.f.name+': dirección actualizada'); } return; }
-  if(g.foto && g.moved && aimDraft){ const a=aimDraft; aimDraft=null; draw(); askPhoto({x:a.x, y:a.y, dir:a.dir}); return; }
+  if(g.foto && g.moved && aimDraft){ const a=aimDraft; aimDraft=null; draw(); if(placing) placeAt(a); else askPhoto({x:a.x, y:a.y, dir:a.dir}); return; }
   aimDraft=null;
   if(g.type==='drag'||g.type==='slide'||g.type==='move'||g.type==='colmove'||g.type==='axmove'||g.type==='axend'||g.type==='ostretch'||g.type==='pisomove'){
     if(!g.moved){ undoStack.pop(); if(pending){ handlePending(g.start.x,g.start.y); return; } }
@@ -1632,6 +1636,7 @@ function endPointer(e){
     sel={kind:'piso', id:el.id, field:'d'}; save(); renderProps(); ensureVisible(); draw(); return;
   }
   if(tool==='foto'){
+    if(placing){ placeAt(s2w(g.start.x,g.start.y)); return; }
     if(h && h.kind==='photo'){ select(h); return; }
     const w=s2w(g.start.x,g.start.y); askPhoto({x:w.x, y:w.y}); return;
   }
@@ -1643,6 +1648,28 @@ cv.addEventListener('wheel', e=>{ e.preventDefault(); const p=local(e); const k=
 
 /* ============ Fotos: captura ============ */
 let pendingPos=null;
+let placing=null;   // ubicar fotos que llegaron sin ubicación: {ids, i, url}
+function placingPh(){ return placing ? P.photos.find(f=>f.id===placing.ids[placing.i]) : null; }
+function placingFov(){ const ph=placingPh(); return ph ? ph.fov : (db.settings.wide?FOV_W:FOV_N); }
+function startPlacing(ids){
+  ids=ids.filter(id=>{ const f=P.photos.find(x=>x.id===id); return f && f.x==null; }); if(!ids.length){ toast('No hay fotos por ubicar'); return; }
+  closeSheet(); setTool('foto'); placing={ids, i:0}; showPlaceHint();
+}
+async function showPlaceHint(){
+  const ph=placingPh(); if(!ph){ endPlacing(); return; }
+  if(placing.url) URL.revokeObjectURL(placing.url); placing.url=null;
+  try{ const b=await idb.get(ph.id); if(b) placing.url=URL.createObjectURL(b); }catch(e){}
+  $('#hint').innerHTML=`<div style="pointer-events:auto;background:#fff;border:2px solid var(--acc);border-radius:12px;padding:8px;display:flex;gap:10px;align-items:center;color:var(--ink);max-width:460px">
+    ${placing.url?`<img src="${placing.url}" style="width:120px;height:90px;object-fit:cover;border-radius:8px;flex:none">`:''}
+    <div style="font-size:13px"><b>Ubicar ${esc(ph.name)}</b> ${esc(ph.caption||'')} <span style="color:var(--muted)">(${placing.i+1} de ${placing.ids.length}${(ph.fov||FOV_N)>=FOV_W?' · gran angular':''})</span><br>
+      Pon el dedo <b>donde estabas</b> y arrastra <b>hacia donde apuntaba</b> la cámara.<br>
+      <button id="plSkip" style="margin-top:6px">Saltar</button> <button id="plEnd" style="margin-top:6px">Terminar</button></div></div>`;
+  $('#plSkip').onclick=()=>nextPlacing(); $('#plEnd').onclick=()=>endPlacing();
+}
+function nextPlacing(){ placing.i++; if(placing.i>=placing.ids.length) endPlacing(true); else showPlaceHint(); }
+function endPlacing(done){ if(!placing) return; if(placing.url) URL.revokeObjectURL(placing.url); const left=P.photos.filter(f=>f.x==null).length; placing=null; setTool('foto');
+  toast(done&&!left?'Fotos ubicadas ✔':left+' foto(s) quedan sin ubicar: ☰ → Fotos de este nivel → 📍 Ubicar', 3500); }
+function placeAt(pos){ const ph=placingPh(); if(!ph) return; pushUndo(); ph.x=pos.x; ph.y=pos.y; ph.dir=pos.dir??null; save(); draw(); toast(ph.name+' ubicada'); vibrate(30); nextPlacing(); }
 function askPhoto(pos){
   pendingPos=pos;
   openSheet(`<h2>Agregar foto</h2><p>Después podrás dibujar flechas de cota y textos sobre ella.</p>
@@ -1675,7 +1702,7 @@ async function onPickImage(e){
     try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e2){}   // que Chrome no borre las fotos si falta espacio
     await idb.put(id, blob);
     P.fcnt=(P.fcnt||0)+1;
-    const ph={id, name:'F'+P.fcnt, caption:'', x:pendingPos?pendingPos.x:null, y:pendingPos?pendingPos.y:null, dir:pendingPos&&pendingPos.dir!=null?pendingPos.dir:null, w:W2, h:H2, arrows:[], notes:[], seq:1};
+    const ph={id, name:'F'+P.fcnt, caption:'', x:pendingPos?pendingPos.x:null, y:pendingPos?pendingPos.y:null, dir:pendingPos&&pendingPos.dir!=null?pendingPos.dir:null, w:W2, h:H2, arrows:[], notes:[], seq:1, fov:db.settings.wide?FOV_W:FOV_N};
     P.photos.push(ph); save(); draw(); openPhoto(id);
   }catch(err){
     let free=''; try{ const q=await navigator.storage.estimate(); free=` (libre para la app: ${Math.max(0,Math.round((q.quota-q.usage)/1048576))} MB)`; }catch(e3){}
@@ -1698,8 +1725,11 @@ async function openPhoto(id){
   PE.img=await loadImage(URL.createObjectURL(blob));
   $('#planApp').style.display='none'; $('#ped').classList.add('show');
   $('#pedName').value=ph.caption||''; $('#pedName').placeholder=ph.name+' · descripción (ej: fachada norte)';
-  pedTool(ph.arrows.length?'sel':'arrow'); pedResize(); pedFit(); pedProps();
+  pedTool(ph.arrows.length?'sel':'arrow'); pedResize(); pedFit(); pedProps(); lensLabel();
 }
+function lensLabel(){ const w=PE.ph && (PE.ph.fov||FOV_N)>=FOV_W; $('#pLensT').textContent= w?'Gran angular':'Normal'; $('#pLens').classList.toggle('active', !!w); }
+$('#pLens').onclick=()=>{ const ph=PE.ph; if(!ph) return; ph.fov = (ph.fov||FOV_N)>=FOV_W ? FOV_N : FOV_W; save(); lensLabel(); toast(ph.name+': '+(ph.fov===FOV_W?'gran angular (cono de 110° en el plano)':'cámara normal (cono de 60°)')); };
+$('#pNewPh').onclick=()=>{ pendingPos=null; $('#camIn').click(); };   // otra foto seguida, sin volver al plano (ideal en el celular)
 function closePhoto(){ PE.open=false; $('#ped').classList.remove('show'); $('#planApp').style.display=''; save(); resize(); }
 $('#pedBack').onclick=closePhoto;
 $('#pedName').onchange=e=>{ PE.ph.caption=e.target.value.trim(); save(); };
@@ -2213,7 +2243,7 @@ function openMenu(){
   const list=db.projects.map(p=>{ normalize(p); const c=countAll(p);
     return `<div class="it ${p.id===P.id?'cur':''}"><div><b>${esc(p.name)}</b><small>${esc(p.address||'')} · ${esc(p.date)} · ${p.levels.length} nivel(es) · ${c.m}/${c.n} medidos · ${c.f} fotos</small></div>
       ${p.id===P.id?'':`<button data-open="${p.id}">Abrir</button>`}<button class="danger" data-del="${p.id}">✕</button></div>`; }).join('');
-  const photos=P.photos.map(f=>`<div class="it"><div><b>${esc(f.name)} ${esc(f.caption||'')}</b><small>${f.arrows.length} cotas · ${f.notes.length} notas${f.x==null?' · sin ubicar en plano':''}</small></div><button data-ph="${f.id}">Abrir</button></div>`).join('') || '<p style="color:var(--muted)">Aún no hay fotos. Usa la herramienta «Foto» y toca en el plano.</p>';
+  const photos=P.photos.map(f=>`<div class="it"><div><b>${esc(f.name)} ${esc(f.caption||'')}</b><small>${f.arrows.length} cotas · ${f.notes.length} notas${f.x==null?' · sin ubicar en plano':''}${(f.fov||FOV_N)>=FOV_W?' · gran angular':''}</small></div>${f.x==null?`<button data-place="${f.id}">📍 Ubicar</button>`:''}<button data-ph="${f.id}">Abrir</button></div>`).join('') || '<p style="color:var(--muted)">Aún no hay fotos. Usa la herramienta «Foto» y toca en el plano.</p>';
   const s=db.settings;
   openSheet(`<h2>Levantamiento actual</h2>
     <div class="f">Nombre<input id="mName" value="${esc(P.name)}"></div>
@@ -2232,7 +2262,11 @@ function openMenu(){
     <button class="big" id="xRVT" style="margin-top:8px">🏗 Para Revit (muros, vanos y alturas)</button>
     <h3>Fotos de este nivel</h3>
     <div class="plist">${photos}</div>
-    <button id="mPhoto">+ Foto sin ubicar en el plano</button>
+    <div class="grid2"><button id="mPhoto">+ Foto sin ubicar en el plano</button><button id="mPlaceAll" ${P.photos.some(f=>f.x==null)?'':'disabled'}>📍 Ubicar las sin ubicar</button></div>
+    <h3>Trabajar con dos equipos</h3>
+    <p style="font-size:12px;color:var(--muted)">Ej.: el plano en la tablet y las fotos en el celular. En el celular usa <b>Enviar fotos a otro equipo</b>; en la tablet abre el levantamiento y usa <b>Agregar fotos de otro equipo</b>. Las fotos llegan con sus cotas y notas, y las ubicas en el plano.</p>
+    <div class="grid2"><button class="pri" id="xFotos">📤 Enviar fotos a otro equipo</button><button class="pri" id="mAddPh">📥 Agregar fotos de otro equipo</button></div>
+    <label class="tg">Este equipo saca fotos con gran angular<input type="checkbox" id="sWide" ${s.wide?'checked':''}></label>
     <h3>Proyectos</h3>
     <div class="plist">${list}</div>
     <div class="grid2"><button id="mNew">+ Nuevo levantamiento</button><button id="mImp">Importar respaldo</button></div>
@@ -2299,6 +2333,12 @@ function openMenu(){
   $('#xCSV').onclick=()=>shareOrDownload(new Blob([buildCSV()],{type:'text/csv'}), safeName()+'_medidas.csv');
   $('#xJSON').onclick=async()=>{ toast('Preparando respaldo…'); shareOrDownload(new Blob([await buildBackup()],{type:'application/json'}), safeName()+'_respaldo.json'); };
   $('#mPhoto').onclick=()=>askPhoto(null);
+  $$('[data-place]').forEach(b=>b.onclick=()=>startPlacing([b.dataset.place]));
+  $('#mPlaceAll').onclick=()=>startPlacing(P.photos.filter(f=>f.x==null).map(f=>f.id));
+  $('#sWide').onchange=e=>{ db.settings.wide=e.target.checked; save(); };
+  $('#xFotos').onclick=async()=>{ syncLevel(); const all=P.levels.flatMap(L=>L.photos.map(f=>({...f, level:L.name}))); if(!all.length) return toast('Aún no hay fotos en este levantamiento');
+    toast('Preparando fotos…'); shareOrDownload(new Blob([await buildPhotoPack(all)],{type:'application/json'}), safeName()+'_fotos.json'); };
+  $('#mAddPh').onclick=()=>$('#fotIn').click();
   $('#mNew').onclick=async()=>{ const n=await askText('Nuevo levantamiento','', 'Ej: Regularización Cienfuegos 1498'); if(n) newProject(n); };
   $('#mImp').onclick=()=>$('#fileIn').click();
   $$('[data-ph]').forEach(b=>b.onclick=()=>{ closeSheet(); openPhoto(b.dataset.ph); });
@@ -2331,6 +2371,37 @@ async function importBackupFile(f){
     db.projects.unshift(p); openProject(p.id); closeSheet(); toast(`Respaldo importado ✔ «${p.name}»`, 3500);
   }catch(err){ toast(`«${f.name}» no es un respaldo válido de la app`, 5000); }
 }
+async function buildPhotoPack(list){
+  const imgs={}; for(const ph of list){ try{ const b=await idb.get(ph.id); if(b) imgs[ph.id]=await blobToDataURL(b); }catch(e){} }
+  return JSON.stringify({app:'levantamiento', kind:'fotos', v:1, from:P.name, date:new Date().toISOString(), photos:list, images:imgs});
+}
+async function importPhotosFile(f){
+  if(!f) return; let d;
+  try{ d=JSON.parse(await f.text()); }catch(err){ toast(`«${f.name}» no es un archivo de fotos de la app`, 5000); return; }
+  let list=null;
+  if(d && d.kind==='fotos') list=d.photos;
+  else if(d && d.project){ const p=d.project; list=(p.levels||[p]).flatMap(L=>(L.photos||[]).map(x=>({...x, level:L.name}))); }   // también sirve un respaldo completo
+  if(!Array.isArray(list)){ toast(`«${f.name}» no trae fotos de la app`, 5000); return; }
+  const imgs=d.images||{}; syncLevel(); const have=new Set(P.levels.flatMap(L=>L.photos).map(x=>x.src||x.id));
+  const added=[]; let dup=0, miss=0;
+  toast('Agregando fotos…', 8000);
+  for(const ph of list){
+    const src=ph.src||ph.id; if(have.has(src)){ dup++; continue; }
+    if(!imgs[ph.id]){ miss++; continue; }
+    try{
+      const nid='ph'+Date.now()+Math.floor(Math.random()*100000); const blob=await (await fetch(imgs[ph.id])).blob(); await idb.put(nid, blob);
+      P.fcnt=(P.fcnt||0)+1;
+      const np={id:nid, src, name:'F'+P.fcnt, caption:ph.caption||'', x:null, y:null, dir:null, w:ph.w, h:ph.h, arrows:ph.arrows||[], notes:ph.notes||[], seq:ph.seq||1, fov:ph.fov||FOV_N, from:(d.from||'')+(ph.level?' · '+ph.level:'')+' · '+(ph.name||'')};
+      P.photos.push(np); added.push(nid); have.add(src);
+    }catch(e){ miss++; }
+  }
+  save(); draw();
+  const extra=(dup?` · ${dup} ya estaban`:'')+(miss?` · ${miss} sin imagen`:'');
+  if(!added.length){ toast('No se agregaron fotos'+extra, 4000); return; }
+  toast(`${added.length} foto(s) agregadas a ${P.levels[P.cur].name}${extra}. Ahora ubícalas en el plano.`, 4000);
+  startPlacing(added);
+}
+$('#fotIn').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; await importPhotosFile(f); };
 $('#fileIn').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; await importBackupFile(f); };
 // en el computador también se puede arrastrar el respaldo sobre la página
 document.addEventListener('dragover', e=>{ e.preventDefault(); });
