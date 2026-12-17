@@ -153,7 +153,7 @@ button.ghost{background:transparent}
 
 <script>
 "use strict";
-const APP_VERSION = '2026-12-17 · huincha en todos los campos';
+const APP_VERSION = '2026-12-17 · fotos livianas';
 /* ============ Constantes y estado ============ */
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
@@ -1652,21 +1652,36 @@ function askPhoto(pos){
   $('#phGal').onclick=()=>{ closeSheet(); $('#galIn').click(); };
   $('#dNo').onclick=closeSheet;
 }
+async function decodeSmall(f, max){
+  // decodifica la foto ya reducida: así una foto de 50 MP no ocupa cientos de MB de memoria al abrirla
+  if(window.createImageBitmap){
+    try{ const bm=await createImageBitmap(f, {resizeWidth:max, resizeQuality:'high', imageOrientation:'from-image'});
+      return bm; }catch(e){}   // una foto vertical queda algo más alta; el lienzo la ajusta a 2000 px
+  }
+  const img=await loadImage(URL.createObjectURL(f)); return img;
+}
 async function onPickImage(e){
   const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  toast('Procesando foto…');
+  toast('Procesando foto…'); let stage='leer';
   try{
-    const img=await loadImage(URL.createObjectURL(f));
-    const max=2000, sc=Math.min(1, max/Math.max(img.naturalWidth,img.naturalHeight));
-    const c=document.createElement('canvas'); c.width=Math.round(img.naturalWidth*sc); c.height=Math.round(img.naturalHeight*sc);
-    c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(img.src);
-    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
-    const id='ph'+Date.now()+Math.floor(Math.random()*1000);
+    const max=2000; const src=await decodeSmall(f, f.size>1500000 ? max : 4000);
+    const sw=src.naturalWidth||src.width, sh=src.naturalHeight||src.height, sc=Math.min(1, max/Math.max(sw,sh));
+    const c=document.createElement('canvas'); c.width=Math.round(sw*sc); c.height=Math.round(sh*sc);
+    c.getContext('2d').drawImage(src,0,0,c.width,c.height);
+    if(src.close) src.close(); else if(src.src) URL.revokeObjectURL(src.src);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85)); const W2=c.width, H2=c.height; c.width=c.height=0;   // libera la memoria del lienzo
+    if(!blob) throw new Error('sin memoria');
+    stage='guardar'; const id='ph'+Date.now()+Math.floor(Math.random()*1000);
+    try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e2){}   // que Chrome no borre las fotos si falta espacio
     await idb.put(id, blob);
     P.fcnt=(P.fcnt||0)+1;
-    const ph={id, name:'F'+P.fcnt, caption:'', x:pendingPos?pendingPos.x:null, y:pendingPos?pendingPos.y:null, dir:pendingPos&&pendingPos.dir!=null?pendingPos.dir:null, w:c.width, h:c.height, arrows:[], notes:[], seq:1};
+    const ph={id, name:'F'+P.fcnt, caption:'', x:pendingPos?pendingPos.x:null, y:pendingPos?pendingPos.y:null, dir:pendingPos&&pendingPos.dir!=null?pendingPos.dir:null, w:W2, h:H2, arrows:[], notes:[], seq:1};
     P.photos.push(ph); save(); draw(); openPhoto(id);
-  }catch(err){ toast('No se pudo cargar la foto'); }
+  }catch(err){
+    let free=''; try{ const q=await navigator.storage.estimate(); free=` (libre para la app: ${Math.max(0,Math.round((q.quota-q.usage)/1048576))} MB)`; }catch(e3){}
+    if(stage==='guardar' || (err && err.name==='QuotaExceededError')) toast('No hay espacio para guardar la foto'+free+'. Libera espacio en el equipo (galería, descargas) y vuelve a intentar.', 6000);
+    else toast('La foto es muy pesada para la memoria del equipo. Cierra otras apps o baja la resolución de la cámara y vuelve a intentar.', 6000);
+  }
 }
 $('#camIn').onchange=onPickImage; $('#galIn').onchange=onPickImage;
 function loadImage(src){ return new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; }); }
