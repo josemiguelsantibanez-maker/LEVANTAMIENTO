@@ -156,7 +156,7 @@ button.ghost{background:transparent}
 
 <script>
 "use strict";
-const APP_VERSION = '2026-12-17 · dos equipos';
+const APP_VERSION = '2026-12-18 · cotas de piso encadenadas';
 /* ============ Constantes y estado ============ */
 const SVC = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CHR = '02a6c0d1-0451-4000-b000-fb3210111989';
@@ -240,7 +240,18 @@ function nptOf(i, p){
   return nptOf(i+1,p)-levelH(L)-slabOf(L);
 }
 /* cotas de piso dentro de una misma planta (desniveles por pendiente): desnivel d con signo sg respecto al piso del nivel */
-function pisoNPT(e, i, p){ return e.d==null ? null : nptOf(i==null?(p||P).cur:i, p) + (e.sg<0?-1:1)*e.d; }
+function pisoName(z, p){ const L=(p||P).pisos||[]; return z.name || ('Z'+(L.indexOf(z)+1)); }
+function pisoRef(e, p){ return e.ref==null ? null : ((p||P).pisos||[]).find(z=>z.id===e.ref) || null; }
+function pisoDelta(e){ return e.d==null ? null : (e.sg<0?-1:1)*e.d; }   // diferencia con la cota de la que se mide
+function pisoBase(e, i, p, seen){   // NPT desde el que se midió: el piso del nivel o el de otra cota de piso
+  const r=pisoRef(e,p); if(!r) return nptOf(i==null?(p||P).cur:i, p);
+  seen=seen||new Set([e.id]); if(seen.has(r.id)) return nptOf(i==null?(p||P).cur:i, p); seen.add(r.id);
+  return pisoNPT(r, i, p, seen);
+}
+function pisoNPT(e, i, p, seen){ if(e.d==null) return null; const b=pisoBase(e, i, p, seen); return b==null ? null : b + pisoDelta(e); }
+function pisoDesde(e, i, p){ const r=pisoRef(e,p); return r ? pisoName(r,p) : fmtNPT(nptOf(i==null?(p||P).cur:i, p)); }
+function pisoDeltaTxt(e, i, p){ const d=pisoDelta(e); return d==null ? 'sin medir' : (d<0?'−':'+')+fmt(Math.abs(d))+' desde '+pisoDesde(e,i,p); }
+function pisoChain(e, p){ const out=new Set(); let r=e; while(r && r.ref!=null && !out.has(r.ref)){ out.add(r.ref); r=pisoRef(r,p); } return out; }
 function nearLabel(z, p){ let b=null,bd=Infinity; for(const l of (p||P).labels){ const d=Math.hypot(l.x-z.x,l.y-z.y); if(d<bd){ bd=d; b=l; } } return bd<4 ? b : null; }   // recinto al que pertenece la cota de piso
 function pisoTxt(e, i, p){ const v=pisoNPT(e,i,p); return 'NPT '+(v==null?'?':fmtNPT(v)); }
 function fmtNPT(v){ v=Math.round((v||0)*1000)/1000; return Math.abs(v)<0.0005 ? '±0.00' : (v>0?'+':'−')+Math.abs(v).toFixed(2); }
@@ -738,9 +749,11 @@ function renderPlan(c, v, o){
     c.fillStyle=col; c.beginPath(); c.moveTo(q.x,q.y); c.arc(q.x,q.y,r,-Math.PI/2,0); c.closePath(); c.fill();
     c.beginPath(); c.moveTo(q.x,q.y); c.arc(q.x,q.y,r,Math.PI/2,Math.PI); c.closePath(); c.fill();
     c.beginPath(); c.moveTo(q.x-r-3*k,q.y); c.lineTo(q.x+r+3*k,q.y); c.moveTo(q.x,q.y-r-3*k); c.lineTo(q.x,q.y+r+3*k); c.stroke();
-    const t=pisoTxt(z, li, p); c.font=`700 ${12*k}px system-ui`; const tw=c.measureText(t).width;
+    const t=pisoName(z,p)+' · '+pisoTxt(z, li, p); c.font=`700 ${12*k}px system-ui`; const tw=c.measureText(t).width;
     haloText(c, t, q.x+r+6*k+tw/2, q.y-r-2*k, 0, `700 ${12*k}px system-ui`, sl?'#0f6fde':(z.d!=null?'#0e7490':'#d97706'));
     c.strokeStyle= sl?'#0f6fde':'#0e7490'; c.lineWidth=1*k; c.beginPath(); c.moveTo(q.x+r*0.7,q.y-r*0.7); c.lineTo(q.x+r+5*k,q.y-r+4*k); c.lineTo(q.x+r+8*k+tw,q.y-r+4*k); c.stroke();
+    if(z.d!=null){ const t2='Δ '+pisoDeltaTxt(z, li, p); c.font=`500 ${10*k}px system-ui`; const tw2=c.measureText(t2).width;
+      haloText(c, t2, q.x+r+6*k+tw2/2, q.y-r+12*k, 0, `500 ${10*k}px system-ui`, sl?'#0f6fde':'#475569'); }
   }
   // marcadores de fotos
   for(const f of p.photos){
@@ -990,17 +1003,22 @@ function renderProps(){
       if(par){ e.r1w=near1.id; e.r1s=Math.sign(dd)||1; e.r1v=null; } else { e.r2w=near1.id; e.r2s=Math.sign(dd)||1; e.r2v=null; }
       e.x=g.c.x; e.y=g.c.y; save(); renderProps(); draw(); };
   } else if(sel.kind==='piso'){
-    const base=nptOf(P.cur), v=pisoNPT(e), up=e.sg>=0;
-    box.innerHTML=`<div class="row"><span class="name">Cota de piso</span>
+    const base=pisoBase(e), v=pisoNPT(e), up=e.sg>=0, lv0=nptOf(P.cur);
+    const opts=P.pisos.filter(z=>z!==e && !pisoChain(z).has(e.id)).map(z=>`<option value="${z.id}" ${e.ref===z.id?'selected':''}>${esc(pisoName(z))} · ${pisoTxt(z)}${nearLabel(z)?' · '+esc(nearLabel(z).text):''}</option>`).join('');
+    box.innerHTML=`<div class="row"><span class="name">Cota de piso ${esc(pisoName(e))}</span>
         <span class="val ${e.d!=null?'okv':'miss'}" style="font-size:18px">${pisoTxt(e)}</span><button class="ghost" id="pClose">✕</button></div>
-      <div class="row"><span class="sub">Piso de ${esc(P.levels[P.cur].name)}: ${fmtNPT(base)}. Esta zona</span>
+      <div class="row"><label>Medido desde <select id="pZref" style="font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);max-width:260px">
+          <option value="" ${e.ref==null?'selected':''}>Piso de ${esc(P.levels[P.cur].name)} (${fmtNPT(lv0)})</option>${opts}</select></label>
         <span class="seg"><button data-zs="1" class="${up?'on':''}">▲ Sube</button><button data-zs="-1" class="${!up?'on':''}">▼ Baja</button></span></div>
+      ${e.d!=null?`<div class="row"><span class="sub">Diferencia: <b>${pisoDeltaTxt(e)}</b> · Desde ${fmtNPT(lv0)}: <b>${v==null?'?':(v-lv0<0?'−':'+')+fmt(Math.abs(v-lv0))}</b> → <b>${pisoTxt(e)}</b></span></div>`:''}
       <div class="row"><label>Desnivel <input id="pZd" class="tgt" type="number" inputmode="decimal" step="0.01" min="0" value="${e.d??''}" placeholder="m" style="width:72px"></label>
-        <label>o NPT directo <input id="pZv" type="text" inputmode="text" value="${v==null?'':v.toFixed(2)}" placeholder="${base.toFixed(2)}" style="width:76px"></label>
-        <button id="pZ0" title="Mismo piso del nivel">= ${fmtNPT(base)}</button></div>
+        <label>o NPT directo <input id="pZv" type="text" inputmode="text" value="${v==null?'':v.toFixed(2)}" placeholder="${base==null?'':base.toFixed(2)}" style="width:76px"></label>
+        <button id="pZ0" title="Mismo piso que la cota de referencia">= ${base==null?'?':fmtNPT(base)}</button></div>
       <div class="row">${lastMeasure!=null?`<button id="pUseLast">Usar ${fmt(lastMeasure)}</button>`:''}<button class="danger" id="pDel" style="margin-left:auto">Borrar</button></div>
       ${bt.state==='on'?'<div class="row waiting">● Dispara la huincha de un piso al otro: se guarda como desnivel</div>':''}`;
-    const setV=v2=>{ pushUndo(); if(v2==null){ e.d=null; } else { const dd=r3(v2-base); e.d=Math.abs(dd); e.sg=dd<0?-1:1; } save(); renderProps(); draw(); };
+    const setV=v2=>{ pushUndo(); if(v2==null || base==null){ e.d=null; } else { const dd=r3(v2-base); e.d=Math.abs(dd); e.sg=dd<0?-1:1; } save(); renderProps(); draw(); };
+    $('#pZref').onchange=ev=>{ pushUndo(); e.ref=ev.target.value===''?null:+ev.target.value; save(); renderProps(); draw();
+      toast(`${pisoName(e)} se mide desde ${pisoDesde(e)}: ${pisoTxt(e)}`); };
     box.querySelectorAll('[data-zs]').forEach(b=>b.onclick=()=>{ pushUndo(); e.sg=+b.dataset.zs; save(); renderProps(); draw(); });
     $('#pZd').onchange=ev=>{ const x=num(ev.target.value); pushUndo(); e.d=x==null?null:r3(Math.abs(x)); if(x!=null&&x<0) e.sg=-e.sg||-1; save(); renderProps(); draw(); };
     $('#pZv').onchange=ev=>{ const x=num(ev.target.value); setV(x==null?null:x); };
@@ -1092,7 +1110,9 @@ function renderProps(){
   if($('#pNext')) $('#pNext').onclick=()=>{ const n=nextUnmeasured(e.id); if(n) select(n); else toast('Todo está medido ✔'); };
   if($('#pUseLast')) $('#pUseLast').onclick=()=>assignMeasure(lastMeasure, true);
   $('#pDel').onclick=()=>{
-    pushUndo(); const arr=arrOf(sel.kind); arr.splice(arr.indexOf(e),1);
+    pushUndo();
+    if(sel.kind==='piso') for(const z of P.pisos) if(z.ref===e.id){ const v=pisoNPT(z); z.ref=e.ref??null; if(v!=null){ const dd=r3(v-pisoBase(z)); z.d=Math.abs(dd); z.sg=dd<0?-1:1; } }
+    const arr=arrOf(sel.kind); arr.splice(arr.indexOf(e),1);
     if(sel.kind==='axis'){ for(const w2 of P.walls) if(w2.onAxis===e.id) delete w2.onAxis; for(const c of P.cols) if(c.ax){ const g=colGeom(c); if(c.ax.includes(e.id)){ c.x=g.c.x; c.y=g.c.y; } c.ax=c.ax.filter(id=>id!==e.id); } for(const a of P.axes) if(a.refa===e.id){ a.refa=null; a.off=null; } }
     if(sel.kind==='wall'){ for(const a of P.axes) if(a.refw===e.id){ a.refw=null; a.off=null; } for(const cl of P.cols) if(cl.mode==='wall' && cl.wall===e.id){ const g=colGeom(cl); cl.mode='free'; cl.x=g.c.x; cl.y=g.c.y; cl.rot=Math.atan2(g.uy,g.ux); delete cl.wall; }
       for(const cl of P.cols) if(cl.mode!=='wall'){ if(cl.r1w===e.id){ cl.r1w=null; cl.r1v=null; } if(cl.r2w===e.id){ cl.r2w=null; cl.r2v=null; } }
@@ -1632,8 +1652,12 @@ function endPointer(e){
   }
   if(tool==='piso'){
     if(h && h.kind==='piso'){ select(h); return; }
-    const w=s2w(g.start.x,g.start.y); pushUndo(); const el={id:P.seq++, x:w.x, y:w.y, d:null, sg:1}; P.pisos.push(el);
-    sel={kind:'piso', id:el.id, field:'d'}; save(); renderProps(); ensureVisible(); draw(); return;
+    const w=s2w(g.start.x,g.start.y); pushUndo();
+    const prev= sel && sel.kind==='piso' ? P.pisos.find(z=>z.id===sel.id && z.d!=null) : null;
+    let n=P.pisos.length+1; while(P.pisos.some(z=>pisoName(z)==='Z'+n)) n++;
+    const el={id:P.seq++, name:'Z'+n, x:w.x, y:w.y, d:null, sg:prev?(prev.sg||1):1, ref:prev?prev.id:null}; P.pisos.push(el);
+    sel={kind:'piso', id:el.id, field:'d'}; save(); renderProps(); ensureVisible(); draw();
+    toast(prev ? `${el.name} se mide desde ${pisoName(prev)} (${pisoTxt(prev)}). Cámbialo en «Medido desde».` : `${el.name} se mide desde el piso del nivel`, 3500); return;
   }
   if(tool==='foto'){
     if(placing){ placeAt(s2w(g.start.x,g.start.y)); return; }
@@ -1973,7 +1997,8 @@ function buildDXF(){
     for(const z of p.pisos){ const r=0.15, lay=z.d!=null?'NIVELES_PISO':'SIN_MEDIR';
       add(0,'CIRCLE',8,pre+lay,10,f(z.x+DX),20,f(-z.y),30,0,40,f(r));
       line(lay,{x:z.x-r-0.06,y:z.y},{x:z.x+r+0.06,y:z.y}); line(lay,{x:z.x,y:z.y-r-0.06},{x:z.x,y:z.y+r+0.06});
-      text(lay, z.x+r+0.12+0.55, z.y-r-0.04, 0.14, pisoTxt(z, li, p), 0); }
+      text(lay, z.x+r+0.12+0.8, z.y-r-0.04, 0.14, (pisoName(z,p)+' '+pisoTxt(z, li, p)).replace('\u2212','-'), 0);
+      if(z.d!=null) text(lay, z.x+r+0.12+0.8, z.y-r+0.18, 0.1, ('D '+pisoDeltaTxt(z, li, p)).replace(/\u2212/g,'-'), 0); }
     for(const ph of p.photos) if(ph.x!=null){
       text('FOTOS', ph.x, ph.y, 0.15, ph.name+(ph.caption?' '+ph.caption:''), 0);
       if(ph.dir!=null){ const L2=0.8, e={x:ph.x+Math.cos(ph.dir)*L2, y:ph.y+Math.sin(ph.dir)*L2}; line('FOTOS', ph, e);
@@ -2018,7 +2043,7 @@ function buildCSV(){
     for(const ax of P.axes){ const g=axisGeom(ax); const R=ax.refw!=null?P.walls.find(x=>x.id===ax.refw):ax.refa!=null?P.axes.find(x=>x.id===ax.refa):null;
       rows.push([N, ax.name, 'Eje', g.src==='medida'&&R?'a '+R.name+(ax.face==='eje'?' (eje)':' (cara)'):g.src==='croquis'?'sin medir':'por '+g.src, '', '', '', n(ax.off), '', '']); }
     for(const l of P.labels) rows.push([N, '', 'Recinto', l.text, '', '', '', '', n(l.h), '']);
-    for(const z of P.pisos) rows.push([N, pisoTxt(z, li), 'Cota de piso', z.d==null?'sin medir':(z.sg<0?'baja ':'sube ')+fmt(z.d)+' desde '+fmtNPT(nptOf(li)), '', n(z.d), '', '', '', '']);
+    for(const z of P.pisos) rows.push([N, pisoName(z)+' '+pisoTxt(z, li), 'Cota de piso', pisoDeltaTxt(z, li).replace('−','-'), '', n(z.d), '', '', '', '']);
     for(const ph of P.photos) for(const a of ph.arrows) rows.push([N, ph.name+'-'+a.name, 'Cota en foto', ph.caption||'', '', n(a.len), '', '', '', '']);
   }));
   return '﻿'+rows.map(r=>r.map(c=>/[;"\n]/.test(c)?'"'+String(c).replace(/"/g,'""')+'"':c).join(';')).join('\r\n');
@@ -2164,9 +2189,11 @@ async function buildReport(){
         if(y>PH-50){ doc.addPage(); y=26; }
         doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...ink); doc.text('Cotas de piso (desniveles en la planta)'+(multi?' · '+Lv.name:''), M, y);
         const near1=z=>{ const l=nearLabel(z); return l?l.text:''; };
-        doc.autoTable({...TS, startY:y+3, head:[['Zona (recinto cercano)','Desnivel (m)','Piso (NPT)']], tableWidth:140,
-          body:P.pisos.map(z=>[near1(z)||'—', z.d==null?'sin medir':(z.sg<0?'- ':'+ ')+fmt(z.d), z.d==null?'?':fmtNPT(pisoNPT(z,li))]),
-          columnStyles:{1:{halign:'right'},2:{halign:'right',fontStyle:'bold'}},
+        const nv=z=>{ const v=pisoNPT(z,li); return v==null?'?':fmtNPT(v); };
+        doc.autoTable({...TS, startY:y+3, head:[['Cota','Zona (recinto cercano)','Medido desde','Diferencia (m)','Piso (NPT)']], tableWidth:170,
+          body:P.pisos.map(z=>{ const r=pisoRef(z); const dl=pisoDelta(z);
+            return [pisoName(z), near1(z)||'—', r?pisoName(r)+' ('+nv(r)+')':'Piso del nivel ('+fmtNPT(nptOf(li))+')', dl==null?'sin medir':(dl<0?'- ':'+ ')+fmt(Math.abs(dl)), nv(z)]; }),
+          columnStyles:{3:{halign:'right'},4:{halign:'right',fontStyle:'bold'}},
           didParseCell:d=>{ if(d.section==='body' && d.cell.raw==='sin medir'){ d.cell.styles.textColor=[217,119,6]; d.cell.styles.fontStyle='italic'; } }});
         y=doc.lastAutoTable.finalY+8;
       }
@@ -2221,7 +2248,7 @@ function buildRevitJSON(){
       return {id:o.id, name:o.name, kind:{door:'door', win:'window', fwin:'floor_window', gap:'opening', pcor:'door', p2h:'door', cort:'door'}[o.kind], subkind:{pcor:'sliding_gate', p2h:'double_gate', cort:'rolling_shutter'}[o.kind]||null, type:OPNAME[o.kind], wall:o.wall,
         center:r3(g.c), width:r3(o.len ?? OPDEF[o.kind]), height:r3(opHeight(o)), sill:r3(sillOf(o)), flip:o.flip||0, measured:o.len!=null}; }).filter(Boolean),
     rooms: P.labels.map(l=>({name:l.text, at:pt(l), height:l.h})),
-    floor_marks: P.pisos.map(z=>({at:pt(z), elevation:z.d==null?null:r3(pisoNPT(z,li)), offset:z.d==null?null:r3((z.sg<0?-1:1)*z.d)})),
+    floor_marks: P.pisos.map(z=>{ const v=pisoNPT(z,li); return {name:pisoName(z), at:pt(z), elevation:v==null?null:r3(v), offset:v==null?null:r3(v-nptOf(li)), measured_from:pisoRef(z)?pisoName(pisoRef(z)):'level', step:pisoDelta(z)==null?null:r3(pisoDelta(z))}; }),
     grids: P.axes.map(ax=>{ const g=axisGeom(ax); return {name:ax.name, start:pt({x:g.e1.x-g.u.x, y:g.e1.y-g.u.y}), end:pt({x:g.e2.x+g.u.x, y:g.e2.y+g.u.y}), measured:g.src!=='croquis'}; }),
     columns: P.cols.map(c=>{ const g=colGeom(c); if(!g) return null; const H = c.mode==='wall' && g.wall ? wallHeight(g.wall).v : levelH(Lv);
       return {id:c.id, name:c.name, center:pt(g.c), width:r3(c.w??COLDEF), depth:r3(c.d??COLDEF),
